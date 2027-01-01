@@ -2,8 +2,6 @@
 /dts-v1/;
 /plugin/;
 
-#include <dt-bindings/interrupt-controller/arm-gic.h>
-
  /*
   * PiTubeDirect's VideoCore VPU1 firmware raises ARM Doorbell 1.
   * On BCM2711 this is GIC SPI 35. Doorbell 0 (SPI 34) remains owned
@@ -23,7 +21,7 @@
 				reg-names = "doorbell",
 					    "doorbell-data",
 					    "tube-registers";
-				interrupts = <GIC_SPI 35 IRQ_TYPE_LEVEL_HIGH>;
+				interrupts = <0 35 4>;
 				status = "okay";
 			};
 		};
