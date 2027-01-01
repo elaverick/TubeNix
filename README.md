@@ -1,64 +1,59 @@
 # TubeNix
 
-TubeNix is an experiment to make a Raspberry Pi 4 the computer and a BBC Micro its keyboard and text terminal, connected through a PiTubeDirect-compatible Tube interface.
+TubeNix makes a Raspberry Pi 4 the computer and a BBC Micro its keyboard and text terminal, connected through a PiTubeDirect-compatible Tube interface.
 
-Linux runs natively on the Pi's AArch64 CPU. It owns the filesystem, processes, memory, networking and applications. The BBC is intended to use its existing MOS keyboard and display services over the Tube. No new BBC-side sideways ROM is required, and the intended interaction does not require loading a BBC BASIC terminal program.
+Linux runs natively on the Pi's AArch64 CPU. It owns the filesystem, processes, memory, networking and applications. The BBC continues to use its existing MOS keyboard and display services. No new BBC-side sideways ROM is required, and the user does not load a BBC BASIC terminal client.
 
-## Current milestone: ARM64 FIQ capture
+## Current software implementation
 
-The current implementation is a hardware-transport feasibility probe, not a working terminal.
+The repository now contains the core software path for a selection-gated Linux text terminal:
 
-- The existing PiTubeDirect VPU1 bus-sampling firmware is loaded and launched by the `tubenux` platform driver.
-- A built-in ARM64 kernel component installs the root FIQ handler using the ARM64 `set_handle_fiq()` interface.
-- The boot image requests the Raspberry Pi 4 legacy interrupt controller with `enable_gic=0`, matching the Doorbell 1 FIQ arrangement used by PiTubeDirect on the Pi 4.
-- The FIQ handler acknowledges Doorbell 1 and records the VPU's bus-cycle payload in a bounded single-producer/single-consumer ring.
-- A normal Linux kernel thread drains that ring. The FIQ does not call TTY routines or perform ordinary Linux work.
+- A built-in ARM64 root FIQ handler receives PiTubeDirect VPU1 Doorbell 1 notifications and updates the Tube register window in the fast path.
+- The FIQ component models the host/parasite data and status paths for R1-R4, including the bounded R1 and R3 parasite-to-host queues, reset state and Native ARM processor selection ID 15.
+- The VPU1 sampler is loaded and launched by the `tubenux` platform driver.
+- The driver registers `/dev/ttyTUBE0` and provides a small Native ARM-style MOS bridge: the parasite startup banner/acknowledgement, OS_ReadC keyboard requests on R2 and character output through R1.
+- The Linux TTY line discipline handles canonical input, editing, echo and signal processing. BusyBox getty starts Bash only after the selection and startup handshake has completed.
+- A PL011 serial login remains available for recovery.
 
-This proves compilation and packaging only. It does not yet prove that the firmware has selected the intended controller, that Doorbell 1 reaches the ARM64 FIQ vector, or that the real Tube bus timing is reliable.
+The intended BBC sequence is to select Native ARM co-processor 15 using the usual MOS selection command and then issue Ctrl-Break. The Linux system boots independently; the BBC login is gated until the co-processor is selected and the startup exchange completes.
 
-When debugfs is mounted, inspect `/sys/kernel/debug/tubenux_fiq` for handler readiness, enable state, event count, consumed count, pending events, overflows and unexpected FIQs. Meaningful event counts require a connected, active PiTubeDirect-compatible interface and BBC Micro.
+This is an implementation milestone, not a claim of proven hardware operation. The FIQ path, Tube register timings, MOS handshake and interactive terminal still need to be tested on a physical Pi 4, Tube interface and BBC Micro. A successful cross-build does not prove bus-cycle timing or electrical compatibility.
 
-## Intended architecture
+## Architecture
 
-The intended system has four responsibilities:
+1. **VPU1** samples the physical Tube bus and raises Doorbell 1.
+2. **ARM64 FIQ** acknowledges the event and maintains Tube-facing register/status/FIFO state before returning to the bus.
+3. **Linux kernel and process context** provide bounded queues, the session state machine and the TTY bridge.
+4. **Linux userspace** runs getty and Bash using the standard TTY line discipline.
 
-1. **VPU1** samples the physical Tube bus and notifies the ARM.
-2. **ARM64 FIQ** handles the timing-sensitive Tube event path and, in the final implementation, maintains Tube register and FIFO state locally.
-3. **Linux kernel integration** transfers higher-level input/output data through bounded queues to normal Linux execution.
-4. **Pi-resident co-processor personality and MOS bridge** implement the required parasite startup and MOS keyboard/display services, connected to a normal Linux TTY and login process.
+The initial terminal scope is plain text. It does not require X11, Wayland, a framebuffer desktop or full ANSI terminal emulation.
 
-The final Tube implementation must support the documented R1–R4 semantics, including asymmetric R1 buffering, status, reset, processor selection and the appropriate startup exchange. The Linux login will only be enabled after the BBC has selected and reset the TubeNix co-processor.
+See [the proposed architecture](docs/PROPOSED_ARCHITECTURE.md) and [Tube protocol notes](tube/PROTOCOL.md).
 
-See [the proposed architecture](docs/PROPOSED_ARCHITECTURE.md) for the complete design, parasite ROM explanation, development stages and reference sources.
+## Hardware and safety
 
-## Hardware
+The target is a Raspberry Pi 4 (BCM2711), a PiTubeDirect-compatible interface and a BBC Micro. Use the established PiTubeDirect wiring and suitable voltage-level conversion. Do not connect the BBC Tube bus directly to bare Pi GPIO pins.
 
-The target is a Raspberry Pi 4 (BCM2711), a PiTubeDirect-compatible Tube interface and a BBC Micro. Use the published PiTubeDirect wiring and appropriate voltage-level conversion. Do not connect the BBC Tube bus directly to bare Pi GPIO pins.
-
-The device-tree overlay currently configures the PiTubeDirect GPIO pins. Doorbell 1 is routed through the legacy interrupt controller's core-0 FIQ path rather than represented as the earlier, unverified GIC SPI mapping. The effective boot-time routing still needs to be verified on the physical Pi.
-
-The PL011 serial console and serial login remain enabled for recovery and diagnostics. The BBC terminal is not yet available.
+The boot image requests the BCM2711 legacy interrupt controller with `enable_gic=0`, matching the Pi 4 Doorbell 1 FIQ route used by PiTubeDirect. Effective controller selection and FIQ delivery must still be verified at runtime on the target board.
 
 ## Repository contents
 
-- `kernel/irqchip/irq-tubenux-fiq.c`: built-in ARM64 root FIQ capture component.
-- `kernel/include/linux/tubenux_fiq.h`: interface for enabling FIQ capture and draining the event ring.
-- `kernel/drivers/tubenux/tubenux.c`: VPU1 firmware launcher and normal-context FIQ event consumer.
+- `kernel/irqchip/irq-tubenux-fiq.c`: built-in ARM64 FIQ and Tube ULA state machine.
+- `kernel/include/linux/tubenux_fiq.h`: process-context register/queue API and diagnostics.
+- `kernel/drivers/tubenux/tubenux.c`: VPU1 launcher, Native ARM startup/MOS session worker and Linux TTY bridge.
 - `tube/vpu/`: PiTubeDirect-derived 612-byte VPU1 firmware source, attribution and licence.
 - `scripts/prepare-kernel.sh`: integrates the built-in FIQ component into the pinned Raspberry Pi kernel source tree.
 - `tube/tubenux-overlay.dts`: Pi 4 GPIO configuration for the Tube interface.
-- `rootfs/`: minimal Debian arm64 root filesystem and serial recovery login.
-- `docs/PROPOSED_ARCHITECTURE.md`: high-level target architecture and implementation roadmap.
+- `rootfs/`: minimal Debian arm64 userspace, gated Tube login and serial recovery.
+- `docs/PROPOSED_ARCHITECTURE.md`: the high-level design, remaining validation gates and primary references.
 
-The PiTubeDirect VPU firmware is GPL-3.0 and is distributed as a separate firmware blob. The new Linux kernel component is an independent GPL-2.0 implementation of the FIQ event capture and must not incorporate incompatible GPL-3.0 source code.
+The VPU firmware is GPL-3.0 and is distributed as a separate firmware blob with its source attribution and licence. The Linux kernel component is an independent GPL-2.0 implementation and must not incorporate incompatible GPL-3.0 implementation code.
 
 ## Build and CI
 
-GitHub Actions is the authoritative cross-build environment. It builds the pinned Raspberry Pi 6.12.y kernel, the built-in FIQ probe, the VPU launcher module, device-tree files and a minimal Debian arm64 SD-card image.
+GitHub Actions is the authoritative cross-build environment. It builds the pinned Raspberry Pi 6.12.y kernel, built-in FIQ component, VPU launcher module, device-tree files and minimal Debian arm64 SD-card image. The workflow also verifies image creation and publishes the build artifact.
 
-The workflow verifies source integration, kernel configuration, compilation, image packaging and artifact publication. A successful CI run is not evidence of physical Tube operation.
-
-For a local build on an Ubuntu/Debian x86-64 host, install the AArch64 GNU toolchain and the kernel build dependencies, then run:
+For a local build on an Ubuntu/Debian x86-64 host, install the AArch64 GNU toolchain and kernel build dependencies, then run:
 
 ```sh
 make help
@@ -67,22 +62,15 @@ make modules
 python3 scripts/extract-vpu-firmware.py
 ```
 
-## Boot and current validation
+## Hardware validation still required
 
-1. Flash the generated image to an SD card.
-2. Connect the PiTubeDirect-compatible interface and BBC Micro using suitable level shifting.
-3. Boot the Pi. Use the PL011 serial console for Linux access.
-4. Mount debugfs and inspect `/sys/kernel/debug/tubenux_fiq` while exercising the Tube bus from the BBC.
+The following cannot be established by CI alone:
 
-The following still require physical validation: effective legacy-controller selection, Doorbell 1 delivery to the ARM64 FIQ handler, event loss under load, Tube timing and electrical behaviour.
+- Confirm that the running firmware selected the legacy interrupt controller and that Doorbell 1 reaches the ARM64 root FIQ handler.
+- Measure worst-case FIQ service time against BBC Tube bus timing.
+- Verify all R1-R4 status, FIFO, read-ahead, reset and selection behaviour with real MOS bus accesses.
+- Confirm the Native ARM startup banner and R2 acknowledgement with the BBC MOS.
+- Exercise keyboard input, screen output, Bash line editing, Ctrl-C, Escape, reset, deselection/reselection and sustained traffic under Linux load.
+- Confirm no lost or overwritten bytes and no interaction with other Linux/firmware interrupt users.
 
-## Not implemented yet
-
-- Complete Tube ULA and R1–R4 status/FIFO semantics in the FIQ path.
-- BBC co-processor selection and activation lifecycle.
-- Parasite startup message and R2/R3/R4 transfers.
-- Minimal Native ARM-style MOS service personality for keyboard and screen I/O.
-- Linux TTY bridge and Tube login/getty activation.
-- End-to-end BBC Micro login and interactive Linux shell.
-
-The current image is therefore a Linux boot and FIQ capture prototype, not a usable BBC terminal system.
+Until these tests pass on the target hardware, TubeNix should be treated as an experimental software implementation rather than a validated BBC terminal system.

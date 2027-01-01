@@ -1,57 +1,77 @@
-# TubeNix terminal protocol
+# TubeNix Tube and terminal protocol
 
 ## Roles
 
-The Raspberry Pi is the Linux computer and the BBC Micro is the terminal. Linux runs on the Pi's native ARM core. PiTubeDirect's VideoCore VPU1 code performs the timing-sensitive GPIO sampling and presents Tube cycles to the ARM processor through Doorbell 1.
+The Raspberry Pi 4 runs native AArch64 Linux. The BBC Micro remains the host and supplies its existing MOS keyboard and display. The Pi is presented as a Native ARM Tube co-processor, using the existing PiTubeDirect-compatible interface. No TubeNix sideways ROM or BBC BASIC terminal client is required.
 
-The BBC-side program is a small BBC BASIC terminal client. It does not run Linux, host a filesystem or interpret shell commands.
+PiTubeDirect is the reference for the VPU1 bus sampler and protocol behaviour. TubeNix's kernel-side register implementation is independently written for Linux and is not copied from the GPL-3.0 PiTubeDirect C implementation.
 
-## BBC-side byte stream
+## BBC and parasite register windows
 
-The supplied `terminal.bas` uses the BBC host's Tube R1 registers:
+The BBC host-side Tube register window is `&FEE0-&FEE7`. The parasite-side register window is `&FEF8-&FEFF`. These address windows must not be confused.
 
-| Register | BBC address | Meaning |
-|---|---:|---|
-| R1 status | `&FEF8` | Bit 6: BBC may write a byte; bit 7: Pi has a byte ready |
-| R1 data | `&FEF9` | Full-duplex byte data |
+The Tube has four data registers, each with associated host and parasite status:
 
-The BBC program polls R1 status. It writes one keyboard byte to R1 data when bit 6 is set and reads one output byte from R1 data when bit 7 is set. MODE 7 supplies the initial 40x25 display. Backspace and Escape are handled by the BBC-side client.
+| Channel | Purpose in the terminal bridge |
+|---|---|
+| R1 | Parasite-to-host text output; also the Native ARM startup banner |
+| R2 | Bidirectional control/data channel; used for startup acknowledgement and OS_ReadC request/response |
+| R3 | General-purpose Tube channel with one- or two-byte FIFO semantics |
+| R4 | General-purpose Tube channel |
 
-## Pi-side bus notifications
+R1 is asymmetric and must not be treated as a conventional full-duplex byte stream. TubeNix maintains separate host-to-parasite and parasite-to-host state. The parasite-to-host R1 queue has a bounded depth of 24 bytes; R3 supports its documented one- or two-byte mode. R2 and R4 use single-byte data state. Status bits indicate whether the next transfer is permitted or data is available.
 
-PiTubeDirect's VPU1 doorbell firmware publishes Tube bus-cycle notifications in the Doorbell 1 data register. The packed 32-bit notification follows PiTubeDirect's `tube_io_handler()` layout:
+## Bus notifications and FIQ handling
+
+The VPU1 Doorbell 1 notification packs the BBC bus transaction as follows:
 
 | Bits | Meaning |
 |---|---|
 | 23..16 | Data bus byte |
-| 12 | Tube reset asserted |
+| 12 | Tube reset asserted (active high in the VPU notification) |
 | 11 | RnW: 1 for read, 0 for write |
 | 10..8 | Tube register address |
 
-The Linux driver acknowledges Doorbell 1, reads the published cycle and handles R1 data transfers. The VPU owns the time-critical bus loop; the ARM-side handler only processes the event after the VPU has sampled the bus.
+The built-in ARM64 FIQ handler acknowledges Doorbell 1, reads the cycle payload and updates the shared Tube register/status state before returning. It does not call TTY routines, allocate memory, access filesystems or schedule normal Linux work. It signals Linux process context only when a byte, queue credit, selection or reset/session state changes.
 
-## Linux interface
+The boot image requests the BCM2711 legacy interrupt controller using `enable_gic=0`. Runtime routing and the timing margin must be measured on the actual Pi 4; a successful build is not proof of FIQ delivery or timing.
 
-The kernel module registers `/dev/ttyTUBE0`. It uses the Linux TTY flip buffer for BBC-to-Pi input and a bounded transmit FIFO for Pi-to-BBC output. The usual TTY line discipline provides canonical input, echo, CR/LF conversion and job control for Bash.
+## Selection, reset and Native ARM startup
 
-The driver models the Tube host-side status registers required for R1 operation. R2-R4 are not exposed as a general-purpose co-processor service API. The implementation is intentionally limited to the terminal's R1 data stream.
+The reference PiTubeDirect processor table assigns Native ARM co-processor ID 15. TubeNix recognises that selection and remains otherwise inactive.
 
-## VPU firmware
+After selection and a released Tube reset, the Pi sends a NUL-terminated startup banner through R1 and waits for the BBC MOS acknowledgement on R2. A reset or change of co-processor selection ends the current Linux terminal session. A subsequent valid selection/reset sequence starts a new session.
 
-The VPU1 byte program is derived from PiTubeDirect's `vidcore/tubevc.s` Doorbell 1 implementation and the corresponding firmware array. It is kept as a separate firmware file at:
+The expected host sequence uses the existing MOS co-processor selection mechanism for ID 15 followed by Ctrl-Break. The user does not load a separate terminal program.
+
+## MOS calls used by the Linux terminal
+
+The terminal bridge only needs the character services relevant to a plain text session:
+
+- **OS_WriteC:** the Linux TTY output byte is placed in parasite-to-host R1 for the BBC MOS to display.
+- **OS_ReadC:** the parasite sends command byte `&00` on R2. The BBC MOS responds on R2 with the status/carry byte followed by the character.
+- **Escape:** the MOS Escape status is delivered to Linux as an Escape character. Ctrl-C and the other normal terminal signals are handled by Linux's TTY line discipline.
+
+The Linux TTY uses ordinary canonical input, echo and signal processing. The getty waits for the Tube session to become active, then starts Bash. The initial display is plain text; full ANSI cursor addressing and full-screen terminal applications are not prerequisites.
+
+## Linux TTY and recovery
+
+The kernel driver registers `/dev/ttyTUBE0`. Input is published to the TTY flip buffer. Output is placed in a bounded parasite-to-host queue, with backpressure while the BBC consumes bytes. The TTY device is registered at boot but opening it blocks until co-processor selection and the startup exchange complete. Deselect/reset hangs up the active session.
+
+A PL011 serial login remains available for recovery and diagnostics independently of the BBC terminal.
+
+## VPU1 firmware
+
+The 612-byte VPU1 binary is extracted from the attributed source array at `tube/vpu/tubenux_vpu1_firmware.h` and installed at:
 
 ```
 /lib/firmware/tubenux/tubenux-vpu1-doorbell.bin
 ```
 
-The driver requests it using the Linux firmware loader and invokes the Pi firmware `TAG_LAUNCH_VPU1` property. The launch arguments follow PiTubeDirect's `start_vc_ula()` contract: Tube register address, Pi 4 LED type, delay value, address GPIO mapping, reserved argument and test-pin mask. The VPU entry point is supplied as an ARM physical address; its DMA bus handle is retained separately for coherent-memory management.
+The driver loads it using the Linux firmware loader and invokes the Raspberry Pi firmware `TAG_LAUNCH_VPU1` property. The launch parameters follow the PiTubeDirect `start_vc_ula()` contract: the VPU entry point, Tube register address, Pi 4 LED type, delay, address GPIO mapping, reserved argument and test-pin mask. The firmware remains a separate GPL-3.0 component with its attribution and licence.
 
-The VPU binary remains separate from the GPL-2.0 kernel module. Its source array and the PiTubeDirect GPL-3.0 licence are preserved in `tube/vpu/`.
+## Current limits and validation
 
-## Known limits
+This implementation is intended to provide the text-terminal path only. It does not emulate the entire Native ARM execution environment, provide ARM BASIC or implement every MOS SWI. Tube R1-R4 register state is maintained, but the correctness of all edge cases and the precise hardware timing must be validated against the real BBC MOS and Tube interface.
 
-- The BBC client is a custom terminal program, not a full MOS co-processor client.
-- R2-R4 block transfers and the native ARM co-processor SWI service set are not implemented.
-- The BBC screen is treated as a 40x25 MODE 7 text terminal. ANSI cursor addressing, colours, alternate character sets and full-screen terminal applications are not supported.
-- The PL011 serial console remains available for recovery and kernel diagnostics.
-- Correct signalling, timing and keyboard/display operation must still be checked on the physical Pi 4, PiTubeDirect interface and BBC Micro.
+Required physical tests include controller selection, Doorbell 1 delivery, worst-case FIQ latency, reset and processor selection, startup acknowledgement, keyboard/display traffic, sustained transfers under Linux load, Escape/Ctrl-C, and recovery after reset or deselection.

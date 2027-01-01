@@ -11,8 +11,6 @@ struct tubenux_fiq_stats {
 	u32 overflows;
 	u32 unexpected;
 	u32 last_event;
-	u32 consumed;
-	u32 pending;
 	u32 reset_generation;
 	u8 selected_coprocessor;
 	bool enabled;
@@ -21,8 +19,6 @@ struct tubenux_fiq_stats {
 
 int tubenux_fiq_start(void);
 void tubenux_fiq_stop(void);
-bool tubenux_fiq_pop_event(u32 *event);
-bool tubenux_fiq_has_events(void);
 wait_queue_head_t *tubenux_fiq_waitqueue(void);
 void tubenux_fiq_get_stats(struct tubenux_fiq_stats *stats);
 

@@ -194,7 +194,9 @@ static int tubenux_read_character(struct tubenux *tn, u32 generation)
 	if (ret)
 		return ret;
 
-	(void)flags;
+	/* A Native ARM OS_ReadC Escape return is delivered as an ESC key. */
+	if (flags & 0x80)
+		return 0x1b;
 	return value;
 }
 
@@ -551,6 +553,7 @@ static int tubenux_probe(struct platform_device *pdev)
 	ret = tubenux_register_tty(tn);
 	if (ret) {
 		dev_err(dev, "unable to register Tube TTY: %d\n", ret);
+		tubenux_unregister_tty(tn);
 		return ret;
 	}
 
