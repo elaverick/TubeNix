@@ -109,7 +109,8 @@ sudo mkfs.ext4 -F -L TUBENIX_ROOT "${LOOPDEV}p2"
 
 sudo mount "${LOOPDEV}p1" "$BOOT_MOUNT"
 sudo mount "${LOOPDEV}p2" "$ROOT_MOUNT"
-sudo cp -a "$OUTPUT/boot/." "$BOOT_MOUNT/"
+# FAT does not support Unix ownership; copy boot files without preserving owner/group.
+sudo cp -r "$OUTPUT/boot/." "$BOOT_MOUNT/"
 sudo cp -a "$ROOTFS/." "$ROOT_MOUNT/"
 sync
 
