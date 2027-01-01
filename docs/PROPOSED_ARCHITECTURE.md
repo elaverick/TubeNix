@@ -33,7 +33,7 @@ Instead, TubeNix should retain the useful split already demonstrated by PiTubeDi
 - An ARM-side fast interrupt path handles each event and maintains the Tube ULA state.
 - Normal Linux execution handles higher-level services and passes terminal data to and from Linux userspace.
 
-The current proposal is to integrate that fast path into the AArch64 Linux kernel. This is **Option B**, and it is a feasibility target rather than a proven design. The design must not be considered settled until interrupt routing and timing have been demonstrated on a Pi 4.
+The current proposal is to integrate that fast path into the AArch64 Linux kernel. This is **Option B**, and it is a feasibility target rather than a proven design. The initial target is the BCM2711 legacy interrupt controller's direct FIQ path, requested with the Raspberry Pi 4 boot setting `enable_gic=0`, because PiTubeDirect's RPi4 implementation uses the legacy Doorbell 1 FIQ enable register. The design must not be considered settled until firmware routing, the active interrupt controller and timing have been demonstrated on a Pi 4.
 
 ## 3. Tube hardware and real-time handling
 
@@ -60,9 +60,9 @@ The fast path is responsible for the Tube-facing behaviour that must be correct 
 
 It must not perform normal TTY operations, memory allocation, filesystem access, logging or work that can sleep. Those belong in normal Linux context.
 
-The ARM64 kernel has an FIQ exception path, but the current Raspberry Pi 6.12 implementation installs its root FIQ handler during kernel initialisation. It is not equivalent to registering a normal interrupt handler from a loadable module. The FIQ integration is therefore expected to require a small built-in kernel component or kernel patch, with an explicit interface to the rest of TubeNix.
+The ARM64 kernel has an FIQ exception path, but the current Raspberry Pi 6.12 implementation installs its root FIQ handler during kernel initialisation. It is not equivalent to registering a normal interrupt handler from a loadable module. The FIQ integration is therefore implemented as a small built-in irqchip component, with an explicit ring-buffer interface to the rest of TubeNix.
 
-The current device-tree entry describes Doorbell 1 as an ordinary interrupt. That does not establish that it is routed to the ARM64 FIQ exception path. The actual BCM2711 interrupt-controller/firmware routing, interrupt ownership and any interaction with VCHIQ must be established before writing the final handler.
+The device-tree overlay configures Tube GPIOs but does not request Doorbell 1 as a GIC SPI. The kernel FIQ probe maps the legacy ARM interrupt controller's core-0 FIQ pending and enable registers and installs an ARM64 root FIQ handler. The boot image requests `enable_gic=0`, which Raspberry Pi documents as selecting the legacy interrupt controller rather than the GIC-400. Confirm the effective controller selection from the live device tree and runtime diagnostics on the target board; the firmware setting alone is not proof.
 
 ### Mandatory feasibility gates
 
@@ -72,6 +72,7 @@ Before extending the terminal implementation, prove the following on the target 
 2. The FIQ handler can consume events and update the Tube-facing state within the timing requirements of the BBC Tube interface.
 3. Events are not lost or overwritten under sustained Tube traffic and heavy Linux CPU, memory and I/O load.
 4. The VPU firmware, memory ordering and MMIO access behave as expected with the Linux cache and interrupt configuration.
+5. The live firmware-provided device tree and kernel logs confirm that the legacy interrupt controller is selected and Doorbell 1 is routed to the core-0 FIQ vector.
 
 Instrument and measure the path. A successful kernel build or an interrupt counter increment is not evidence that the Tube timing is correct.
 
