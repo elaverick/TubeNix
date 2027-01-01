@@ -67,7 +67,6 @@ jobs:
           test -s build/artifacts/Image
           test -s build/artifacts/bcm2711-rpi-4-b.dtb
           test -s build/artifacts/tubenux.ko
-          grep -q 'tubenux: ARM64 root FIQ handler installed' build/artifacts/kernel.config || true
           test -s build/artifacts/tubenux.dtbo
           modinfo build/artifacts/tubenux.ko
           file build/artifacts/Image build/artifacts/tubenux.ko
