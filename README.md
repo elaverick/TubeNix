@@ -1,8 +1,8 @@
 # TubeNix
 
-TubeNix is a small Linux system for the Raspberry Pi 4 that uses a BBC Micro as its keyboard and text terminal over the PiTubeDirect Tube interface.
+TubeNix is a Linux-on-the-Raspberry-Pi 4 experiment targeting the BBC Micro as its keyboard and text terminal over a PiTubeDirect-compatible Tube interface.
 
-Linux runs on the Pi's native AArch64 CPU. It owns the filesystem, processes, memory, networking and shell. The BBC Micro supplies keyboard input and displays text output. There is no X11, Wayland, framebuffer desktop or GUI layer; the interactive environment is Bash on a normal Linux TTY.
+Linux runs on the Pi's native AArch64 CPU. It owns the filesystem, processes, memory, networking and shell. The intended BBC terminal experience is not implemented yet. There is no X11, Wayland, framebuffer desktop or GUI layer.
 
 ## System layout
 
@@ -27,23 +27,21 @@ Raspberry Pi 4 (native ARM / AArch64)
     Bash login shell
 ```
 
-The VideoCore program is the bus-timing component from PiTubeDirect. The Linux TTY driver handles the terminal byte stream on the ARM side. Linux applications use ordinary reads, writes, termios and line discipline; they do not need to know about the Tube.
+The VideoCore program is the bus-sampling component from PiTubeDirect. A built-in ARM64 FIQ handler captures Doorbell 1 events into a bounded ring, and a normal Linux kernel thread drains that ring. This is currently a transport feasibility probe, not a complete Tube ULA or terminal implementation.
 
-## Terminal protocol scope
+## Current implementation scope
 
-The supplied BBC BASIC client uses the Tube's R1 status and data registers as a simple full-duplex byte stream:
+The supplied BBC BASIC file is retained only as a low-level diagnostic. The current FIQ capture path observes raw Tube bus cycles; it does not yet provide a BBC terminal.
 
-- BBC to Pi: the client writes key bytes to R1 data when R1 status says the host can write.
-- Pi to BBC: the client reads R1 data when R1 status says a byte is available.
-- The driver exposes the stream as `/dev/ttyTUBE0`, and BusyBox getty starts an interactive Bash login there.
+The current kernel does not register `/dev/ttyTUBE0`, and no getty is started on the Tube. A serial getty remains available for recovery and diagnostics.
 
 This is a custom terminal client, not an implementation of the full Acorn MOS co-processor service protocol. It does not promise compatibility with arbitrary existing Tube co-processor ROMs, R2-R4 block transfers, or applications that expect the native ARM co-processor's OS SWIs. The target here is a simple Linux command line.
 
-The TTY defaults to a 40-column by 25-row text terminal suitable for BBC Micro MODE 7. The BBC program handles basic character display, backspace and Escape. It does not currently provide a full ANSI terminal emulator, colour, cursor-addressing or advanced full-screen applications.
+The target terminal will initially be text-only and suitable for the BBC Micro display. A complete MOS service bridge and terminal transport remain future milestones.
 
 ## Hardware
 
-The initial target is a Raspberry Pi 4 (BCM2711, 64-bit) and a PiTubeDirect-compatible Tube interface/level-shifter connected to a BBC Micro. Use the published PiTubeDirect hardware wiring and voltage-level conversion; do not connect the BBC Tube bus directly to bare Pi GPIO pins.
+The initial target is a Raspberry Pi 4 (BCM2711, 64-bit) and a PiTubeDirect-compatible Tube interface/level-shifter connected to a BBC Micro. The image sets `enable_gic=0` to request the legacy ARM interrupt controller path used by PiTubeDirect's RPi4 FIQ implementation; the effective routing must be verified on the physical board. Use the published PiTubeDirect hardware wiring and voltage-level conversion; do not connect the BBC Tube bus directly to bare Pi GPIO pins.
 
 The Tube bus sampler uses Raspberry Pi 4 GPIO assignments and the PiTubeDirect VPU1 Doorbell 1 transport. The device-tree overlay reserves the corresponding interrupt and register resources. Keep HDMI and the PL011 serial port enabled as recovery/diagnostic paths during bring-up; the BBC Tube terminal is the intended interactive console.
 
@@ -73,16 +71,16 @@ python3 scripts/extract-vpu-firmware.py
 
 For the full rootfs and SD image packaging workflow, use the same sequence as `.github/workflows/build.yml`; that requires debootstrap, QEMU user emulation, device-tree compiler, dosfstools and parted.
 
-## Boot and use
+## Boot and inspect the current FIQ probe
 
 1. Flash `tubenux-rpi4.img.gz` to an SD card.
 2. Fit and connect the PiTubeDirect-compatible interface to the Raspberry Pi 4 and BBC Micro.
 3. Boot the BBC and Pi. The Pi's serial console remains available for diagnostics.
-4. On the BBC, load and run `tube/terminal.bas` in BBC BASIC (MODE 7).
-5. The Tube TTY login starts Bash. Use the keyboard as usual; press Escape in the BBC client to leave the terminal program.
+4. Use the serial console for Linux access. The BBC terminal is not yet available.
+5. With debugfs mounted, inspect `/sys/kernel/debug/tubenux_fiq` for FIQ handler state, event counts, consumed events and ring overflows. This requires real PiTubeDirect-compatible hardware to generate meaningful events.
 
 ## Status and validation
 
-A successful GitHub Actions build verifies that the kernel, TTY module, device-tree overlay and image package compile and assemble. It does not by itself prove correct electrical operation or interactive performance on a physical BBC Micro/PiTubeDirect setup. That final hardware validation must be performed on the actual Pi 4, Tube interface and BBC before considering the system production-ready.
+A successful GitHub Actions build verifies that the kernel FIQ probe, VPU launcher, device-tree overlay and image package compile and assemble. It does not prove that the firmware selected the legacy interrupt controller, that Doorbell 1 reaches the ARM64 FIQ vector, or that the Tube bus can operate reliably. Those checks require the physical Pi 4, Tube interface and BBC. The FIQ probe does not yet implement Tube ULA semantics or a working terminal.
 
 The project keeps a PL011 serial recovery console specifically so boot and driver failures can be diagnosed without relying on the Tube terminal being operational.
