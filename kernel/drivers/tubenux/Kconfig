@@ -1,0 +1,7 @@
+config TUBENUX
+	tristate "TubeNix PiTubeDirect terminal"
+	depends on ARM64 && RASPBERRYPI_FIRMWARE && TTY
+	help
+	  Enable the TubeNix Linux terminal over a PiTubeDirect interface on
+	  Raspberry Pi 4. The driver launches the PiTubeDirect VPU1 bus
+	  sampler and exposes the BBC keyboard/display stream as /dev/ttyTUBE0.
