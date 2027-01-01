@@ -39,8 +39,12 @@ jobs:
           sudo update-binfmts --enable qemu-aarch64
           aarch64-linux-gnu-gcc --version
           dtc --version
-          bash -n scripts/build-rootfs.sh scripts/package-sdcard.sh
-          sh -n rootfs/init rootfs/rcS rootfs/tube-login rootfs/bash_profile
+          for script in scripts/build-rootfs.sh scripts/package-sdcard.sh; do
+            bash -n "$script"
+          done
+          for script in rootfs/init rootfs/rcS rootfs/tube-login rootfs/bash_profile; do
+            sh -n "$script"
+          done
           python3 -m py_compile scripts/extract-vpu-firmware.py
 
       - name: Compile TubeNix device-tree overlay
