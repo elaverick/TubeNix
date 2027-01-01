@@ -316,9 +316,13 @@ static void tubenux_host_read(unsigned int reg)
 static void tubenux_host_write(unsigned int reg, u8 value)
 {
 	struct tubenux_fiq_state *state = &tubenux_fiq;
+	unsigned int channel = (reg + 1) / 2;
 	u32 hstat, capacity;
 
-	hstat = tubenux_hstat(reg);
+	/* Host writes are decoded by the odd Tube register address: 1/3/5/7. */
+	if (reg != 1 && reg != 3 && reg != 5 && reg != 7)
+		return;
+	hstat = tubenux_hstat(channel);
 	switch (reg) {
 	case 1:
 		if (tubenux_get_pstat(1) & 0x80)
@@ -478,7 +482,7 @@ static void tubenux_tube_cycle(u32 mail)
 			/* Reserved MOS co-processor command: not needed by the TTY. */
 		}
 	} else {
-		tubenux_host_write((reg + 1) / 2, value);
+		tubenux_host_write(reg, value);
 	}
 }
 /*
