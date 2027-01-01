@@ -581,14 +581,14 @@ static int __init tubenux_init(void)
 	tty_set_operations(tubenux_tty_driver, &tubenux_tty_ops);
 	ret = tty_register_driver(tubenux_tty_driver);
 	if (ret) {
-		put_tty_driver(tubenux_tty_driver);
+		tty_driver_kref_put(tubenux_tty_driver);
 		return ret;
 	}
 
 	ret = platform_driver_register(&tubenux_platform_driver);
 	if (ret) {
 		tty_unregister_driver(tubenux_tty_driver);
-		put_tty_driver(tubenux_tty_driver);
+		tty_driver_kref_put(tubenux_tty_driver);
 		return ret;
 	}
 
