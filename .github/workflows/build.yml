@@ -42,7 +42,7 @@ jobs:
           for script in scripts/build-rootfs.sh scripts/package-sdcard.sh scripts/prepare-kernel.sh; do
             bash -n "$script"
           done
-          for script in rootfs/init rootfs/rcS rootfs/serial-login rootfs/tubenux-fiq-status rootfs/bash_profile; do
+          for script in rootfs/init rootfs/rcS rootfs/serial-login rootfs/tube-login rootfs/tubenux-fiq-status rootfs/bash_profile; do
             sh -n "$script"
           done
           python3 -m py_compile scripts/extract-vpu-firmware.py
