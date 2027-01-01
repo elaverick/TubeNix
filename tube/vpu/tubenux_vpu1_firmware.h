@@ -2,7 +2,7 @@
  * VideoCore firmware extracted from PiTubeDirect.
  * Copyright (C) 2016 David Banks and Ed Spittles.
  * Source: https://github.com/hoglet67/PiTubeDirect
- * SPDX-License-Identifier: GPL-3.0-or-later
+ * SPDX-License-Identifier: GPL-3.0-only
  *
  * This is the PiTubeDirect VPU1 doorbell variant. Its entry point accepts
  * r0..r5 as documented in tube/PROTOCOL.md.
