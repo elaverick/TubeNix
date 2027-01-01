@@ -1,51 +1,48 @@
 SHELL := /bin/bash
 
-# Pin a released upstream kernel version. Override on the make command line
-# when intentionally testing another stable series release.
-KERNEL_VERSION ?= 6.12.68
-KERNEL_URL ?= https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-$(KERNEL_VERSION).tar.xz
+# Raspberry Pi maintain the kernel tree containing bcm2711_defconfig.
+KERNEL_VERSION ?= rpi-6.12.y
+KERNEL_REPO ?= https://github.com/raspberrypi/linux.git
 KERNEL_ARCH ?= arm64
 CROSS_COMPILE ?= aarch64-linux-gnu-
 JOBS ?= 2
 BUILD_DIR ?= $(CURDIR)/build
 SOURCES_DIR ?= $(CURDIR)/.sources
-KERNEL_DIR := $(SOURCES_DIR)/linux-$(KERNEL_VERSION)
-KERNEL_TARBALL := $(SOURCES_DIR)/linux-$(KERNEL_VERSION).tar.xz
+KERNEL_DIR := $(SOURCES_DIR)/linux
 KERNEL_CONFIG := $(CURDIR)/kernel/rpi4_defconfig
-MERGE_CONFIG := $(KERNEL_DIR)/scripts/kconfig/merge_config.sh
 
-.PHONY: help deps kernel config clean
+.PHONY: help deps source kernel config clean
 
 help:
 	@echo "TubeNix build targets:"
 	@echo "  deps    - show required host build dependencies"
+	@echo "  source  - fetch the Raspberry Pi Linux source tree"
 	@echo "  config  - configure the Raspberry Pi 4 AArch64 kernel"
-	@echo "  kernel  - download, configure and cross-build the Linux kernel"
+	@echo "  kernel  - configure and cross-build the Linux kernel"
 	@echo "  clean   - remove generated build and source directories"
 
 deps:
 	@command -v $(CROSS_COMPILE)gcc >/dev/null || { echo "Missing cross compiler: $(CROSS_COMPILE)gcc" >&2; exit 1; }
 	@command -v make >/dev/null || { echo "Missing make" >&2; exit 1; }
-	@command -v xz >/dev/null || { echo "Missing xz" >&2; exit 1; }
+	@command -v git >/dev/null || { echo "Missing git" >&2; exit 1; }
 	@command -v bc >/dev/null || { echo "Missing bc" >&2; exit 1; }
 	@command -v bison >/dev/null || { echo "Missing bison" >&2; exit 1; }
 	@command -v flex >/dev/null || { echo "Missing flex" >&2; exit 1; }
 	@command -v perl >/dev/null || { echo "Missing perl" >&2; exit 1; }
-	@echo "Build dependencies found."
 
-$(KERNEL_TARBALL):
+source: deps
 	@mkdir -p "$(SOURCES_DIR)"
-	curl --fail --location --retry 3 --output "$@.tmp" "$(KERNEL_URL)"
-	mv "$@.tmp" "$@"
+	@if [ ! -d "$(KERNEL_DIR)/.git" ]; then \
+		git clone --filter=blob:none --no-checkout "$(KERNEL_REPO)" "$(KERNEL_DIR)"; \
+	fi
+	git -C "$(KERNEL_DIR)" fetch --depth 1 origin "$(KERNEL_VERSION)"
+	git -C "$(KERNEL_DIR)" checkout --detach FETCH_HEAD
 
-$(KERNEL_DIR)/.unpacked: $(KERNEL_TARBALL)
-	tar -xJf "$<" -C "$(SOURCES_DIR)"
-	touch "$@"
-
-config: deps $(KERNEL_DIR)/.unpacked
+config: source
+	@test -f "$(KERNEL_DIR)/arch/arm64/configs/bcm2711_defconfig" || { echo "Selected Raspberry Pi kernel ref has no bcm2711_defconfig" >&2; exit 1; }
 	@mkdir -p "$(BUILD_DIR)/kernel"
 	$(MAKE) -C "$(KERNEL_DIR)" O="$(BUILD_DIR)/kernel" ARCH="$(KERNEL_ARCH)" CROSS_COMPILE="$(CROSS_COMPILE)" bcm2711_defconfig
-	"$(MERGE_CONFIG)" -m -O "$(BUILD_DIR)/kernel" "$(BUILD_DIR)/kernel/.config" "$(KERNEL_CONFIG)"
+	"$(KERNEL_DIR)/scripts/kconfig/merge_config.sh" -m -O "$(BUILD_DIR)/kernel" "$(BUILD_DIR)/kernel/.config" "$(KERNEL_CONFIG)"
 	$(MAKE) -C "$(KERNEL_DIR)" O="$(BUILD_DIR)/kernel" ARCH="$(KERNEL_ARCH)" CROSS_COMPILE="$(CROSS_COMPILE)" olddefconfig
 
 kernel: config
