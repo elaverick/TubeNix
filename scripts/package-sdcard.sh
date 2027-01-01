@@ -27,8 +27,14 @@ test -x "$ROOTFS/init" || {
   echo "Root filesystem has no executable /init" >&2
   exit 1
 }
-test -x "$ROOTFS/sbin/tube-login" || {
-  echo "Root filesystem has no Tube login program" >&2
+# The BBC terminal is not implemented yet. Keep packaging aligned with the
+# current rootfs: serial recovery login plus FIQ diagnostics only.
+test -x "$ROOTFS/sbin/serial-login" || {
+  echo "Root filesystem has no serial recovery login program" >&2
+  exit 1
+}
+test -x "$ROOTFS/usr/sbin/tubenux-fiq-status" || {
+  echo "Root filesystem has no TubeNix FIQ status utility" >&2
   exit 1
 }
 test -s "$ROOTFS/lib/firmware/tubenux/tubenux-vpu1-doorbell.bin" || {
