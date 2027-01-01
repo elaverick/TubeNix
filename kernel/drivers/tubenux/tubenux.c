@@ -14,6 +14,7 @@
  */
 
 #include <linux/dma-mapping.h>
+#include <linux/dma-direct.h>
 #include <linux/firmware.h>
 #include <linux/interrupt.h>
 #include <linux/io.h>
@@ -374,7 +375,7 @@ static int tubenux_launch_vpu1(struct tubenux *tn)
 	 * address. The DMA API handle is a bus address and may include the
 	 * BCM2711 DMA offset, so it is not the entry point firmware expects.
 	 */
-	code_phys = virt_to_phys(tn->vpu_code);
+	code_phys = dma_to_phys(tn->dev, tn->vpu_code_dma);
 	if (upper_32_bits(code_phys)) {
 		dev_err(tn->dev, "VPU1 code is outside the firmware address range\n");
 		ret = -ERANGE;
