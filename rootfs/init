@@ -13,13 +13,4 @@ mount -t tmpfs tmpfs /run 2>/dev/null || true
 mkdir -p /dev/pts /run/lock
 mount -t devpts devpts /dev/pts 2>/dev/null || true
 
-# Load the Tube transport. It starts VPU1 and creates /dev/ttyTUBE0.
-modprobe tubenux || echo "TubeNix: tubenux driver failed to load" >/dev/console
-
-# Keep a serial recovery console available during initial hardware bring-up.
-if [ -c /dev/ttyAMA0 ]; then
-    /sbin/getty -L 115200 ttyAMA0 vt100 &
-fi
-
-# BusyBox init will use /etc/inittab for the interactive BBC terminal.
 exec /bin/busybox init
