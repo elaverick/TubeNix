@@ -1,6 +1,6 @@
 # TubeNix uses a conventional Linux TTY for the BBC terminal.
 ::sysinit:/etc/init.d/rcS
-ttyTUBE0::respawn:/bin/busybox getty -n -l /sbin/tube-login -L 115200 ttyTUBE0 dumb
+# Tube login is intentionally disabled until Tube ULA and MOS services exist.
 ttyAMA0::respawn:/bin/busybox getty -n -l /sbin/serial-login -L 115200 ttyAMA0 vt100
 ::ctrlaltdel:/sbin/reboot
 ::shutdown:/bin/umount -a -r
