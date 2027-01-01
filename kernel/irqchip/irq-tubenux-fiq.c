@@ -152,10 +152,10 @@ static void tubenux_reset_ula(void)
 			     TUBENUX_IRQ_BIT);
 
 	/* Drop parasite-to-host output left over from the previous session. */
-	WRITE_ONCE(state->tx_tail[0], READ_ONCE(state->tx_head[0]));
-	WRITE_ONCE(state->tx_tail[1], READ_ONCE(state->tx_head[1]));
-	WRITE_ONCE(state->tx_tail[2], READ_ONCE(state->tx_head[2]));
-	WRITE_ONCE(state->tx_tail[3], READ_ONCE(state->tx_head[3]));
+	smp_store_release(&state->tx_tail[0], READ_ONCE(state->tx_head[0]));
+	smp_store_release(&state->tx_tail[1], READ_ONCE(state->tx_head[1]));
+	smp_store_release(&state->tx_tail[2], READ_ONCE(state->tx_head[2]));
+	smp_store_release(&state->tx_tail[3], READ_ONCE(state->tx_head[3]));
 
 	tubenux_set_pstat(1, 0x40);
 	tubenux_set_pstat(2, 0x7f);
@@ -199,7 +199,7 @@ static void tubenux_host_read(unsigned int reg)
 	if (reg == 1) {
 		if (tail != head) {
 			next = tail + 1;
-			WRITE_ONCE(state->tx_tail[0], next);
+			smp_store_release(&state->tx_tail[0], next);
 			if (next != head) {
 				writel_relaxed(
 					TUBENUX_BYTE_TO_WORD(
@@ -217,7 +217,7 @@ static void tubenux_host_read(unsigned int reg)
 	if (reg == 2 || reg == 4) {
 		if (tail != head) {
 			next = tail + 1;
-			WRITE_ONCE(state->tx_tail[reg - 1], next);
+			smp_store_release(&state->tx_tail[reg - 1], next);
 			if (next != head) {
 				writel_relaxed(
 					TUBENUX_BYTE_TO_WORD(
@@ -235,7 +235,7 @@ static void tubenux_host_read(unsigned int reg)
 	/* R3 has a two-byte parasite-to-host FIFO. */
 	if (tail != head) {
 		next = tail + 1;
-		WRITE_ONCE(state->tx_tail[2], next);
+		smp_store_release(&state->tx_tail[2], next);
 		tubenux_set_pstat(3, tubenux_get_pstat(3) | 0xc0);
 		if (next != head) {
 			writel_relaxed(
@@ -594,6 +594,7 @@ int tubenux_fiq_write_byte(unsigned int reg, u8 value)
 	struct tubenux_fiq_state *state = &tubenux_fiq;
 	u32 head, tail, used, depth;
 	u32 hstat;
+	unsigned long flags;
 	int ret = 0;
 
 	if (reg < 1 || reg > 4)
@@ -606,13 +607,21 @@ int tubenux_fiq_write_byte(unsigned int reg, u8 value)
 	 * Serialize those process-context producers; the FIQ remains lock-free.
 	 */
 	mutex_lock(&state->tx_lock[reg - 1]);
+
+	/*
+	 * Keep reset/selection FIQs from splitting a queue publication. This
+	 * short critical section contains only bounded memory/MMIO operations.
+	 * A pending Tube reset runs immediately after DAIF state is restored and
+	 * flushes this byte as part of the reset generation.
+	 */
+	flags = local_daif_save();
 	depth = tubenux_tx_depth(reg);
 	head = READ_ONCE(state->tx_head[reg - 1]);
 	tail = smp_load_acquire(&state->tx_tail[reg - 1]);
 	used = head - tail;
 	if (used >= depth) {
 		ret = -EAGAIN;
-		goto out_unlock;
+		goto out_restore;
 	}
 
 	WRITE_ONCE(state->tx_fifo[reg - 1][head & TUBENUX_FIFO_MASK],
@@ -624,7 +633,8 @@ int tubenux_fiq_write_byte(unsigned int reg, u8 value)
 
 	hstat = tubenux_hstat(reg) | TUBENUX_HBIT_7;
 	tubenux_set_hstat(reg, hstat);
-out_unlock:
+out_restore:
+	local_daif_restore(flags);
 	mutex_unlock(&state->tx_lock[reg - 1]);
 	return ret;
 }
