@@ -30,13 +30,16 @@ deps:
 	@command -v flex >/dev/null || { echo "Missing flex" >&2; exit 1; }
 	@command -v perl >/dev/null || { echo "Missing perl" >&2; exit 1; }
 
+# Use a shallow, single-branch clone. A filtered clone without --depth 1 can
+# still transfer the entire kernel commit history and stall hosted CI runners.
 source: deps
 	@mkdir -p "$(SOURCES_DIR)"
 	@if [ ! -d "$(KERNEL_DIR)/.git" ]; then \
-		git clone --filter=blob:none --no-checkout "$(KERNEL_REPO)" "$(KERNEL_DIR)"; \
+		git clone --depth 1 --filter=blob:none --single-branch --branch "$(KERNEL_VERSION)" "$(KERNEL_REPO)" "$(KERNEL_DIR)"; \
+	else \
+		git -C "$(KERNEL_DIR)" fetch --depth 1 origin "$(KERNEL_VERSION)"; \
+		git -C "$(KERNEL_DIR)" checkout --detach FETCH_HEAD; \
 	fi
-	git -C "$(KERNEL_DIR)" fetch --depth 1 origin "$(KERNEL_VERSION)"
-	git -C "$(KERNEL_DIR)" checkout --detach FETCH_HEAD
 
 config: source
 	@test -f "$(KERNEL_DIR)/arch/arm64/configs/bcm2711_defconfig" || { echo "Selected Raspberry Pi kernel ref has no bcm2711_defconfig" >&2; exit 1; }
