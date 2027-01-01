@@ -9,7 +9,7 @@ make kernel
 make modules
 ```
 
-The build starts from the Raspberry Pi `bcm2711_defconfig`, then applies the TubeNix text-terminal configuration fragment. The fragment removes the local display/input, USB, sound, media, Bluetooth, KVM and optional filesystems while retaining SD/MMC, ext4, Ethernet, PL011, firmware and Tube support. Optional in-tree modules are not built: essential root storage/filesystem and firmware support are built into the kernel, and TubeNix is the only module installed in the initial image. Symbol version CRCs are disabled so the external module can be built against `modules_prepare` without compiling every optional in-tree module.
+The build starts from the Raspberry Pi `bcm2711_defconfig`, then applies the TubeNix text-terminal configuration fragment. The fragment removes the local display/input, USB, sound, media, Bluetooth, KVM and optional filesystems while retaining SD/MMC, ext4, Ethernet, PL011, firmware and Tube support. Optional in-tree modules are not built: essential root storage/filesystem and firmware support are built into the kernel, and TubeNix is the only module installed in the initial image. Symbol version CRCs are disabled so the external module can be built against `modules_prepare` without compiling every optional in-tree module. Because `modules_prepare` does not produce `Module.symvers`, modpost runs in warning mode; CI then verifies every module import against the actual `__ksymtab` entries in `vmlinux`.
 
 The Raspberry Pi Linux source tree is fetched into `.sources/linux`. Build output and installed TubeNix module files are written under `build/`.
 

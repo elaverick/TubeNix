@@ -25,8 +25,9 @@ mkdir -p "$(dirname "$REPORT")"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-# A modules_prepare-only kernel build does not create Module.symvers when
-# CONFIG_MODVERSIONS is disabled. Resolve module imports against the actual
+# A modules_prepare-only kernel build does not create Module.symvers.
+# CONFIG_MODVERSIONS is disabled, so CRC matching is not required; resolve
+# module imports against the actual
 # export tables linked into vmlinux instead of trusting modpost's warnings.
 "$NM" -u "$MODULE" |
   awk '$1 == "U" { print $2 }' |

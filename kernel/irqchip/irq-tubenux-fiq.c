@@ -576,18 +576,17 @@ EXPORT_SYMBOL_GPL(tubenux_fiq_tx_pending);
 u8 tubenux_fiq_status(unsigned int reg)
 {
 	u8 status;
-	u32 pending;
 
 	if (reg < 1 || reg > 4)
 		return 0;
 
+	/*
+	 * PStatus bit 6 is a Tube credit/consumption latch, not a generic
+	 * "software queue has room" flag. Its transitions are maintained by
+	 * the ULA paths: R1 clears it only at the 24-byte FIFO limit, while
+	 * R2-R4 clear it on parasite writes and restore it on host reads.
+	 */
 	status = tubenux_get_pstat(reg);
-	pending = tubenux_fiq_tx_pending(reg);
-	if (pending < tubenux_tx_depth(reg))
-		status |= 0x40;
-	else
-		status &= ~0x40;
-
 	if (reg == 1)
 		status |= TUBENUX_WORD_TO_BYTE(tubenux_hstat(1)) & 0x3f;
 	return status;
@@ -743,6 +742,21 @@ static int tubenux_fiq_write_byte_core0(unsigned int reg, u8 value,
 		writel_relaxed(TUBENUX_BYTE_TO_WORD(value),
 			       state->tube_regs + (2 * reg - 1) * sizeof(u32));
 	smp_store_release(&state->tx_head[reg - 1], head + 1);
+
+	/*
+	 * Mirror the Native ARM parasite-write status transitions. R1 only
+	 * consumes its credit bit when the 24-byte FIFO becomes full. R2/R4
+	 * consume their single-byte credit on every write. R3 consumes both
+	 * status flags on a write; its NMI bit is recalculated below.
+	 */
+	if (reg == 1) {
+		if (used + 1 >= depth)
+			tubenux_set_pstat(1, tubenux_get_pstat(1) & ~0x40);
+	} else if (reg == 3) {
+		tubenux_set_pstat(3, tubenux_get_pstat(3) & ~0xc0);
+	} else {
+		tubenux_set_pstat(reg, tubenux_get_pstat(reg) & ~0x40);
+	}
 
 	hstat = tubenux_hstat(reg);
 	if (reg == 3) {
