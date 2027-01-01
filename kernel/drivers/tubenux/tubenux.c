@@ -358,7 +358,8 @@ static ssize_t tubenux_tty_write(struct tty_struct *tty, const u8 *buf,
 			!tubenux_tty_session_valid(tn) ||
 			(tubenux_fiq_status(1) & 0x40),
 			1);
-		if (ret)
+		/* A timeout only means "poll again"; it did not write a byte. */
+		if (ret < 0)
 			return written ? written : ret;
 	}
 
