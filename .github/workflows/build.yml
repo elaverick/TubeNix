@@ -36,7 +36,7 @@ jobs:
           make --version
 
       - name: Build kernel
-        run: make kernel KERNEL_VERSION=6.12.68 JOBS="$(nproc)"
+        run: make kernel KERNEL_VERSION=rpi-6.12.y JOBS="$(nproc)"
 
       - name: Publish kernel artefacts
         uses: actions/upload-artifact@v4
