@@ -607,11 +607,29 @@ bool tubenux_fiq_is_selected(void)
 }
 EXPORT_SYMBOL_GPL(tubenux_fiq_is_selected);
 
+bool tubenux_fiq_is_reset_active(void)
+{
+	return READ_ONCE(tubenux_fiq.reset_active);
+}
+EXPORT_SYMBOL_GPL(tubenux_fiq_is_reset_active);
+
 u32 tubenux_fiq_reset_generation(void)
 {
 	return READ_ONCE(tubenux_fiq.reset_generation);
 }
 EXPORT_SYMBOL_GPL(tubenux_fiq_reset_generation);
+
+u32 tubenux_fiq_tx_pending(unsigned int reg)
+{
+	u32 head, tail;
+
+	if (reg < 1 || reg > 4)
+		return 0;
+	head = smp_load_acquire(&tubenux_fiq.tx_head[reg - 1]);
+	tail = READ_ONCE(tubenux_fiq.tx_tail[reg - 1]);
+	return head - tail;
+}
+EXPORT_SYMBOL_GPL(tubenux_fiq_tx_pending);
 
 void tubenux_fiq_get_stats(struct tubenux_fiq_stats *stats)
 {
