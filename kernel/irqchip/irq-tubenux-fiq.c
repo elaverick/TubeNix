@@ -17,6 +17,8 @@
 #include <linux/init.h>
 #include <linux/irq_work.h>
 #include <linux/module.h>
+#include <linux/preempt.h>
+#include <linux/smp.h>
 #include <linux/mutex.h>
 #include <linux/io.h>
 #include <linux/kernel.h>
@@ -31,12 +33,17 @@
 
 #include <linux/tubenux_fiq.h>
 
-#define TUBENUX_IRQ_CONTROLLER_BASE	0xfe00b200
-#define TUBENUX_IRQ_CONTROLLER_SIZE	0x12c
-#define TUBENUX_FIQ_BASIC_PENDING	0x108
-#define TUBENUX_DISABLE_BASIC_IRQS	0x028
-#define TUBENUX_ENABLE_BASIC_FIQS	0x118
-#define TUBENUX_DISABLE_BASIC_FIQS	0x128
+/*
+ * The BCM2711 ARMC Core 0 bank begins at 0x7e00b200 (ARM physical
+ * 0xfe00b200). Doorbell 1 is bit 3 of FIQ0_PENDING2. The matching
+ * FIQ0_SET_EN_2 and FIQ0_CLR_EN_2 registers are at +0x118 and +0x128.
+ */
+#define TUBENUX_ARMC_CORE0_BASE		0xfe00b200
+#define TUBENUX_ARMC_CORE0_SIZE		0x12c
+#define TUBENUX_FIQ0_PENDING2		0x108
+#define TUBENUX_FIQ0_SET_EN_2		0x118
+#define TUBENUX_FIQ0_CLR_EN_2		0x128
+#define TUBENUX_IRQ0_CLR_EN_0		0x028
 
 #define TUBENUX_DOORBELL1_BIT		BIT(3)
 #define TUBENUX_DOORBELL1		0xfe00b844
@@ -103,6 +110,7 @@ struct tubenux_fiq_state {
 	u8 tube_irq;
 	u32 reset_generation;
 	bool reset_active;
+	bool reset_seen;
 
 	bool handler_ready;
 	bool enabled;
@@ -365,6 +373,9 @@ static void tubenux_host_control_write(u8 value)
 		if (value & 0x40) {
 			tubenux_reset_ula();
 			state->reset_generation++;
+			state->reset_seen =
+				state->selected_coprocessor ==
+				TUBENUX_NATIVE_ARM_ID;
 			return;
 		}
 		hstat |= mask;
@@ -398,21 +409,27 @@ static bool tubenux_tube_cycle(u32 mail)
 	bool wake = false;
 	u32 generation;
 
-	/* RST is active high in the VPU1 notification format. */
+	/*
+	 * Match the Tube reset lifecycle: hold reset while RST is asserted,
+	 * then initialise the ULA on the falling edge. The Linux session is
+	 * eligible only after a reset pulse has completed while ID 15 is selected.
+	 */
 	if (mail & BIT(12)) {
 		if (!state->reset_active) {
 			state->reset_active = true;
 			state->reset_generation++;
-			tubenux_reset_ula();
 			wake = true;
 		}
 		state->tube_irq |= TUBENUX_RESET_BIT;
 		return wake;
 	}
 
-	/* Release the waiting Native ARM session when Tube reset is lifted. */
 	if (state->reset_active) {
 		state->reset_active = false;
+		state->tube_irq &= ~TUBENUX_RESET_BIT;
+		tubenux_reset_ula();
+		state->reset_seen =
+			state->selected_coprocessor == TUBENUX_NATIVE_ARM_ID;
 		wake = true;
 	}
 
@@ -443,6 +460,16 @@ static bool tubenux_tube_cycle(u32 mail)
 		} else if (reg == 6) {
 			if (state->selected_coprocessor != value) {
 				state->selected_coprocessor = value;
+				state->tube_irq =
+					(value == TUBENUX_NATIVE_ARM_ID) ?
+					TUBENUX_ENABLE_BIT : 0;
+				tubenux_reset_ula();
+				if (state->reset_active)
+					state->tube_irq |= TUBENUX_RESET_BIT;
+				state->reset_seen =
+					(value == TUBENUX_NATIVE_ARM_ID) &&
+					state->reset_active;
+				state->reset_generation++;
 				wake = true;
 			}
 		} else if (reg == 2 || reg == 4) {
@@ -467,7 +494,7 @@ static void __exception_irq_entry tubenux_root_fiq_handler(struct pt_regs *regs)
 
 	(void)regs;
 	pending = readl_relaxed(state->irq_controller +
-				TUBENUX_FIQ_BASIC_PENDING);
+				TUBENUX_FIQ0_PENDING2);
 	if (!(pending & TUBENUX_DOORBELL1_BIT)) {
 		WRITE_ONCE(state->unexpected, READ_ONCE(state->unexpected) + 1);
 		return;
@@ -500,9 +527,9 @@ int tubenux_fiq_start(void)
 		return 0;
 
 	writel_relaxed(TUBENUX_DOORBELL1_BIT,
-		       state->irq_controller + TUBENUX_DISABLE_BASIC_IRQS);
+		       state->irq_controller + TUBENUX_IRQ0_CLR_EN_0);
 	writel_relaxed(TUBENUX_DOORBELL1_BIT,
-		       state->irq_controller + TUBENUX_ENABLE_BASIC_FIQS);
+		       state->irq_controller + TUBENUX_FIQ0_SET_EN_2);
 	dsb(sy);
 	WRITE_ONCE(state->enabled, true);
 	pr_info("tubenux-fiq: Doorbell 1 routed to ARM64 FIQ\n");
@@ -517,7 +544,7 @@ void tubenux_fiq_stop(void)
 	if (!state->irq_controller || !READ_ONCE(state->enabled))
 		return;
 	writel_relaxed(TUBENUX_DOORBELL1_BIT,
-		       state->irq_controller + TUBENUX_DISABLE_BASIC_FIQS);
+		       state->irq_controller + TUBENUX_FIQ0_CLR_EN_2);
 	dsb(sy);
 	WRITE_ONCE(state->enabled, false);
 }
@@ -548,20 +575,16 @@ u8 tubenux_fiq_status(unsigned int reg)
 }
 EXPORT_SYMBOL_GPL(tubenux_fiq_status);
 
-bool tubenux_fiq_read_byte(unsigned int reg, u8 *value)
+static bool tubenux_fiq_read_byte_core0(unsigned int reg, u8 *value)
 {
 	struct tubenux_fiq_state *state = &tubenux_fiq;
 	unsigned long flags;
 	u8 status;
 	bool available = true;
 
-	if (!value || reg < 1 || reg > 4)
-		return false;
-
 	/*
-	 * The FIQ owns the host-to-parasite registers. Mask local exceptions
-	 * while taking and retiring a byte so it cannot interrupt a partial
-	 * R3 double-byte FIFO update.
+	 * This function always runs on Core 0, where the Tube FIQ is routed.
+	 * Mask FIQ while taking and retiring a byte, including an R3 packet.
 	 */
 	flags = local_daif_save();
 	status = tubenux_get_pstat(reg);
@@ -612,9 +635,52 @@ out_restore:
 	local_daif_restore(flags);
 	return available;
 }
+
+struct tubenux_fiq_read_request {
+	unsigned int reg;
+	u8 value;
+	bool available;
+};
+
+static void tubenux_fiq_read_on_core0(void *data)
+{
+	struct tubenux_fiq_read_request *request = data;
+
+	request->available = tubenux_fiq_read_byte_core0(request->reg,
+							 &request->value);
+}
+
+bool tubenux_fiq_read_byte(unsigned int reg, u8 *value)
+{
+	struct tubenux_fiq_read_request request = {
+		.reg = reg,
+	};
+	int cpu;
+	int ret;
+
+	if (!value || reg < 1 || reg > 4)
+		return false;
+
+	cpu = get_cpu();
+	if (cpu == 0) {
+		request.available = tubenux_fiq_read_byte_core0(reg,
+								&request.value);
+		put_cpu();
+	} else {
+		put_cpu();
+		ret = smp_call_function_single(0, tubenux_fiq_read_on_core0,
+					       &request, 1);
+		if (ret)
+			return false;
+	}
+
+	if (request.available)
+		*value = request.value;
+	return request.available;
+}
 EXPORT_SYMBOL_GPL(tubenux_fiq_read_byte);
 
-int tubenux_fiq_write_byte(unsigned int reg, u8 value)
+static int tubenux_fiq_write_byte_core0(unsigned int reg, u8 value)
 {
 	struct tubenux_fiq_state *state = &tubenux_fiq;
 	u32 head, tail, used, depth;
@@ -622,22 +688,12 @@ int tubenux_fiq_write_byte(unsigned int reg, u8 value)
 	unsigned long flags;
 	int ret = 0;
 
-	if (reg < 1 || reg > 4)
-		return -EINVAL;
 	if (!state->tube_regs)
 		return -ENODEV;
 
 	/*
-	 * TTY output and the MOS session worker can both write Tube registers.
-	 * Serialize those process-context producers; the FIQ remains lock-free.
-	 */
-	mutex_lock(&state->tx_lock[reg - 1]);
-
-	/*
-	 * Keep reset/selection FIQs from splitting a queue publication. This
-	 * short critical section contains only bounded memory/MMIO operations.
-	 * A pending Tube reset runs immediately after DAIF state is restored and
-	 * flushes this byte as part of the reset generation.
+	 * FIQ is delivered through the Core 0 ARMC bank. Run the bounded
+	 * queue/MMIO publication on that core with its FIQ masked.
 	 */
 	flags = local_daif_save();
 	depth = tubenux_tx_depth(reg);
@@ -658,7 +714,6 @@ int tubenux_fiq_write_byte(unsigned int reg, u8 value)
 
 	hstat = tubenux_hstat(reg);
 	if (reg == 3) {
-		/* R3 host reads become valid only at the selected FIFO depth. */
 		if (used + 1 >= depth)
 			hstat |= TUBENUX_HBIT_7;
 		else
@@ -671,8 +726,52 @@ int tubenux_fiq_write_byte(unsigned int reg, u8 value)
 	}
 out_restore:
 	local_daif_restore(flags);
-	mutex_unlock(&state->tx_lock[reg - 1]);
 	return ret;
+}
+
+struct tubenux_fiq_write_request {
+	unsigned int reg;
+	u8 value;
+	int result;
+};
+
+static void tubenux_fiq_write_on_core0(void *data)
+{
+	struct tubenux_fiq_write_request *request = data;
+
+	request->result = tubenux_fiq_write_byte_core0(request->reg,
+							request->value);
+}
+
+int tubenux_fiq_write_byte(unsigned int reg, u8 value)
+{
+	struct tubenux_fiq_state *state = &tubenux_fiq;
+	struct tubenux_fiq_write_request request = {
+		.reg = reg,
+		.value = value,
+		.result = -ENODEV,
+	};
+	int cpu;
+	int ret;
+
+	if (reg < 1 || reg > 4)
+		return -EINVAL;
+
+	/* Linux writers are serialized; the Core 0 FIQ remains lock-free. */
+	mutex_lock(&state->tx_lock[reg - 1]);
+	cpu = get_cpu();
+	if (cpu == 0) {
+		request.result = tubenux_fiq_write_byte_core0(reg, value);
+		put_cpu();
+	} else {
+		put_cpu();
+		ret = smp_call_function_single(0, tubenux_fiq_write_on_core0,
+					       &request, 1);
+		if (ret)
+			request.result = ret;
+	}
+	mutex_unlock(&state->tx_lock[reg - 1]);
+	return request.result;
 }
 EXPORT_SYMBOL_GPL(tubenux_fiq_write_byte);
 
@@ -682,6 +781,14 @@ bool tubenux_fiq_is_selected(void)
 	       TUBENUX_NATIVE_ARM_ID;
 }
 EXPORT_SYMBOL_GPL(tubenux_fiq_is_selected);
+
+bool tubenux_fiq_is_ready(void)
+{
+	return tubenux_fiq_is_selected() &&
+	       READ_ONCE(tubenux_fiq.reset_seen) &&
+	       !READ_ONCE(tubenux_fiq.reset_active);
+}
+EXPORT_SYMBOL_GPL(tubenux_fiq_is_ready);
 
 bool tubenux_fiq_is_reset_active(void)
 {
@@ -719,6 +826,8 @@ void tubenux_fiq_get_stats(struct tubenux_fiq_stats *stats)
 	stats->selected_coprocessor =
 		READ_ONCE(tubenux_fiq.selected_coprocessor);
 	stats->selected = tubenux_fiq_is_selected();
+	stats->reset_seen = READ_ONCE(tubenux_fiq.reset_seen);
+	stats->ready = tubenux_fiq_is_ready();
 	stats->reset_generation = READ_ONCE(tubenux_fiq.reset_generation);
 }
 EXPORT_SYMBOL_GPL(tubenux_fiq_get_stats);
@@ -737,6 +846,8 @@ static int tubenux_fiq_stats_show(struct seq_file *seq, void *unused)
 	seq_printf(seq, "selected_coprocessor: %u\n",
 		   stats.selected_coprocessor);
 	seq_printf(seq, "native_arm_selected: %u\n", stats.selected);
+	seq_printf(seq, "reset_seen: %u\n", stats.reset_seen);
+	seq_printf(seq, "session_ready: %u\n", stats.ready);
 	seq_printf(seq, "reset_generation: %u\n", stats.reset_generation);
 	return 0;
 }
@@ -766,8 +877,8 @@ static int __init tubenux_fiq_init(void)
 		mutex_init(&tubenux_fiq.tx_lock[i]);
 
 	tubenux_fiq.irq_controller =
-		ioremap(TUBENUX_IRQ_CONTROLLER_BASE,
-			TUBENUX_IRQ_CONTROLLER_SIZE);
+		ioremap(TUBENUX_ARMC_CORE0_BASE,
+			TUBENUX_ARMC_CORE0_SIZE);
 	tubenux_fiq.doorbell = ioremap(TUBENUX_DOORBELL1, sizeof(u32));
 	tubenux_fiq.doorbell_data = ioremap(TUBENUX_PWM_DAT1, sizeof(u32));
 	tubenux_fiq.tube_regs = ioremap(TUBENUX_TUBE_REGS,
@@ -779,7 +890,8 @@ static int __init tubenux_fiq_init(void)
 		return -ENOMEM;
 	}
 
-	tubenux_fiq.tube_irq = TUBENUX_ENABLE_BIT;
+	/* The ULA is enabled only when the BBC selects Native ARM ID 15. */
+	tubenux_fiq.tube_irq = 0;
 	tubenux_reset_ula();
 
 	/*

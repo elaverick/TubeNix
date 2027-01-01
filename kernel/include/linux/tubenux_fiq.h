@@ -15,6 +15,8 @@ struct tubenux_fiq_stats {
 	u8 selected_coprocessor;
 	bool enabled;
 	bool selected;
+	bool reset_seen;
+	bool ready;
 };
 
 int tubenux_fiq_start(void);
@@ -27,6 +29,7 @@ u8 tubenux_fiq_status(unsigned int reg);
 bool tubenux_fiq_read_byte(unsigned int reg, u8 *value);
 int tubenux_fiq_write_byte(unsigned int reg, u8 value);
 bool tubenux_fiq_is_selected(void);
+bool tubenux_fiq_is_ready(void);
 bool tubenux_fiq_is_reset_active(void);
 u32 tubenux_fiq_reset_generation(void);
 u32 tubenux_fiq_tx_pending(unsigned int reg);

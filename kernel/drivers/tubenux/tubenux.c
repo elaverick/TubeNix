@@ -61,8 +61,7 @@ struct tubenux {
 static int tubenux_session_valid(struct tubenux *tn, u32 generation)
 {
 	return !READ_ONCE(tn->stopping) &&
-	       tubenux_fiq_is_selected() &&
-	       !tubenux_fiq_is_reset_active() &&
+	       tubenux_fiq_is_ready() &&
 	       tubenux_fiq_reset_generation() == generation;
 }
 
@@ -230,14 +229,19 @@ static int tubenux_session_worker(void *data)
 			continue;
 		}
 
-		if (tubenux_fiq_is_reset_active()) {
+		/*
+		 * Selection alone is not enough: wait for the BBC's Ctrl-Break
+		 * reset pulse to assert and then release before starting the MOS
+		 * parasite handshake.
+		 */
+		if (!tubenux_fiq_is_ready()) {
 			tubenux_set_session(tn, false);
 			observed_generation = tubenux_fiq_reset_generation();
 			wait_event_interruptible(
 				*tubenux_fiq_waitqueue(),
 				kthread_should_stop() ||
 				!tubenux_fiq_is_selected() ||
-				!tubenux_fiq_is_reset_active() ||
+				tubenux_fiq_is_ready() ||
 				tubenux_fiq_reset_generation() !=
 					observed_generation);
 			continue;
