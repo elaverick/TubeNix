@@ -214,8 +214,18 @@ static void tubenux_host_read(unsigned int reg)
 	}
 
 	if (reg == 2 || reg == 4) {
-		if (hstat & TUBENUX_HBIT_7) {
-			tubenux_set_hstat(reg, hstat & ~TUBENUX_HBIT_7);
+		if (tail != head) {
+			next = tail + 1;
+			WRITE_ONCE(state->tx_tail[reg - 1], next);
+			if (next != head) {
+				writel_relaxed(
+					TUBENUX_BYTE_TO_WORD(
+						READ_ONCE(state->tx_fifo[reg - 1][next & TUBENUX_FIFO_MASK])),
+					state->tube_regs + (2 * reg - 1) * sizeof(u32));
+			} else {
+				hstat &= ~TUBENUX_HBIT_7;
+				tubenux_set_hstat(reg, hstat);
+			}
 			tubenux_set_pstat(reg, tubenux_get_pstat(reg) | 0x40);
 		}
 		return;

@@ -140,6 +140,15 @@ static void tubenux_set_session(struct tubenux *tn, bool active)
 		dev_info(tn->dev, "BBC TubeNix co-processor session active\n");
 }
 
+static bool tubenux_tty_session_valid(struct tubenux *tn)
+{
+	return READ_ONCE(tn->session_active) &&
+	       tubenux_fiq_is_selected() &&
+	       !tubenux_fiq_is_reset_active() &&
+	       tubenux_fiq_reset_generation() ==
+			READ_ONCE(tn->session_generation);
+}
+
 static int tubenux_startup_handshake(struct tubenux *tn, u32 generation)
 {
 	static const u8 banner[] =
@@ -282,14 +291,14 @@ static int tubenux_tty_activate(struct tty_port *port,
 				       READ_ONCE(tn->stopping));
 	if (ret)
 		return ret;
-	return READ_ONCE(tn->session_active) ? 0 : -ENODEV;
+	return tubenux_tty_session_valid(tn) ? 0 : -ENODEV;
 }
 
 static bool tubenux_tty_carrier_raised(struct tty_port *port)
 {
 	struct tubenux *tn = container_of(port, struct tubenux, tty_port);
 
-	return READ_ONCE(tn->session_active);
+	return tubenux_tty_session_valid(tn);
 }
 
 static const struct tty_port_operations tubenux_tty_port_ops = {
@@ -319,7 +328,7 @@ static ssize_t tubenux_tty_write(struct tty_struct *tty, const u8 *buf,
 	int ret;
 
 	while (written < count) {
-		if (!READ_ONCE(tn->session_active))
+		if (!tubenux_tty_session_valid(tn))
 			return written ? written : -EIO;
 
 		ret = tubenux_fiq_write_byte(1, buf[written]);
@@ -343,8 +352,11 @@ static ssize_t tubenux_tty_write(struct tty_struct *tty, const u8 *buf,
 
 static unsigned int tubenux_tty_write_room(struct tty_struct *tty)
 {
-	u32 pending = tubenux_fiq_tx_pending(1);
+	u32 pending;
 
+	if (!tubenux_tty_session_valid(tty->driver->driver_state))
+		return 0;
+	pending = tubenux_fiq_tx_pending(1);
 	return pending >= 24 ? 0 : 24 - pending;
 }
 
