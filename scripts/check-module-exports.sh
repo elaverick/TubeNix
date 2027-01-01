@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-NM="\${NM:-aarch64-linux-gnu-nm}"
-VMLINUX="\${1:-build/kernel/vmlinux}"
-MODULE="\${2:-build/artifacts/tubenux.ko}"
-REPORT="\${3:-build/artifacts/tubenux-symbol-check.txt}"
+NM=aarch64-linux-gnu-nm
+VMLINUX=build/kernel/vmlinux
+MODULE=build/artifacts/tubenux.ko
+REPORT=build/artifacts/tubenux-symbol-check.txt
+
+if (( $# > 0 )); then VMLINUX="$1"; fi
+if (( $# > 1 )); then MODULE="$2"; fi
+if (( $# > 2 )); then REPORT="$3"; fi
 
 for required in "$VMLINUX" "$MODULE"; do
   if [[ ! -s "$required" ]]; then
