@@ -1,0 +1,46 @@
+name: TubeNix build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tubenux-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kernel:
+    name: Raspberry Pi 4 kernel cross-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes             bc bison flex make gcc-aarch64-linux-gnu             binutils-aarch64-linux-gnu libssl-dev             libelf-dev libncurses-dev xz-utils curl
+
+      - name: Validate cross-toolchain
+        run: |
+          aarch64-linux-gnu-gcc --version
+          make --version
+
+      - name: Build kernel
+        run: make kernel KERNEL_VERSION=6.12.XX JOBS="$(nproc)"
+
+      - name: Publish kernel artefacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: tubenux-rpi4-kernel
+          path: |
+            build/artifacts/Image
+            build/artifacts/kernel.config
+          if-no-files-found: error
+          retention-days: 14
