@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 
-# Raspberry Pi's stable 6.12.y branch includes the BCM2711 defconfig.
-KERNEL_VERSION ?= rpi-6.12.y
+# Pin the Raspberry Pi kernel source to a known 6.12.y commit.
+KERNEL_VERSION ?= 7c387778acd35e69b71d020d996cd8ddd3c8cdf6
 KERNEL_REPO ?= https://github.com/raspberrypi/linux.git
 KERNEL_ARCH ?= arm64
 CROSS_COMPILE ?= aarch64-linux-gnu-
@@ -12,17 +12,18 @@ KERNEL_DIR := $(SOURCES_DIR)/linux
 KERNEL_CONFIG := $(CURDIR)/kernel/rpi4_defconfig
 TUBENUX_MODULE_DIR := $(CURDIR)/kernel/drivers/tubenux
 
-.PHONY: help deps source config kernel module modules clean
+.PHONY: help deps source prepare-kernel config kernel module modules clean
 
 help:
 	@echo "TubeNix build targets:"
-	@echo "  deps     - show host build dependencies"
-	@echo "  source   - fetch the Raspberry Pi Linux source tree"
-	@echo "  config   - configure the Raspberry Pi 4 AArch64 kernel"
-	@echo "  kernel   - build the kernel image, device trees and module headers"
-	@echo "  module   - build the TubeNix PiTubeDirect TTY driver"
-	@echo "  modules  - install only the TubeNix module into build/modules"
-	@echo "  clean    - remove generated build and source directories"
+	@echo "  deps           - show host build dependencies"
+	@echo "  source         - fetch the pinned Raspberry Pi Linux source tree"
+	@echo "  prepare-kernel - integrate TubeNix's built-in ARM64 FIQ probe"
+	@echo "  config         - configure the Raspberry Pi 4 AArch64 kernel"
+	@echo "  kernel         - build the kernel image, device trees and module headers"
+	@echo "  module         - build the TubeNix PiTubeDirect TTY driver"
+	@echo "  modules        - install the TubeNix module into build/modules"
+	@echo "  clean          - remove generated build and source directories"
 
 deps:
 	@command -v $(CROSS_COMPILE)gcc >/dev/null || { echo "Missing cross compiler: $(CROSS_COMPILE)gcc" >&2; exit 1; }
@@ -33,17 +34,20 @@ deps:
 	@command -v flex >/dev/null || { echo "Missing flex" >&2; exit 1; }
 	@command -v perl >/dev/null || { echo "Missing perl" >&2; exit 1; }
 
-# Use a shallow, single-branch clone to avoid transferring the kernel history.
+# Fetch the exact commit rather than following a moving Raspberry Pi branch.
 source: deps
 	@mkdir -p "$(SOURCES_DIR)"
 	@if [ ! -d "$(KERNEL_DIR)/.git" ]; then \
-		git clone --depth 1 --filter=blob:none --single-branch --branch "$(KERNEL_VERSION)" "$(KERNEL_REPO)" "$(KERNEL_DIR)"; \
-	else \
-		git -C "$(KERNEL_DIR)" fetch --depth 1 origin "$(KERNEL_VERSION)"; \
-		git -C "$(KERNEL_DIR)" checkout --detach FETCH_HEAD; \
+		git init "$(KERNEL_DIR)"; \
+		git -C "$(KERNEL_DIR)" remote add origin "$(KERNEL_REPO)"; \
 	fi
+	git -C "$(KERNEL_DIR)" fetch --depth 1 origin "$(KERNEL_VERSION)"
+	git -C "$(KERNEL_DIR)" checkout --detach FETCH_HEAD
 
-config: source
+prepare-kernel: source
+	bash scripts/prepare-kernel.sh "$(KERNEL_DIR)"
+
+config: prepare-kernel
 	@test -f "$(KERNEL_DIR)/arch/arm64/configs/bcm2711_defconfig" || { echo "Selected Raspberry Pi kernel ref has no bcm2711_defconfig" >&2; exit 1; }
 	@mkdir -p "$(BUILD_DIR)/kernel"
 	$(MAKE) -C "$(KERNEL_DIR)" O="$(BUILD_DIR)/kernel" ARCH="$(KERNEL_ARCH)" CROSS_COMPILE="$(CROSS_COMPILE)" bcm2711_defconfig
