@@ -79,6 +79,7 @@ sudo ln -sfn /init "$ROOTFS/sbin/init"
 sudo install -D -m 0644 rootfs/inittab "$ROOTFS/etc/inittab"
 sudo install -D -m 0755 rootfs/rcS "$ROOTFS/etc/init.d/rcS"
 sudo install -D -m 0755 rootfs/tube-login "$ROOTFS/sbin/tube-login"
+sudo install -D -m 0755 rootfs/serial-login "$ROOTFS/sbin/serial-login"
 sudo install -D -m 0644 rootfs/profile "$ROOTFS/etc/profile"
 sudo install -D -m 0644 rootfs/modules-load.conf \
   "$ROOTFS/etc/modules-load.d/tubenux.conf"
