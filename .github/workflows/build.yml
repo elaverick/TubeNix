@@ -9,31 +9,36 @@ on:
 permissions:
   contents: read
 
+# Keep one active build and the newest queued build. A later push must not
+# cancel a long-running kernel compile or silently discard the only result.
 concurrency:
   group: tubenux-build-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  kernel:
-    name: Raspberry Pi 4 kernel and Tube driver
+  rpi4-image:
+    name: Raspberry Pi 4 kernel, Tube transport and SD image
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
-      - name: Check out source
+      - name: Check out TubeNix
         uses: actions/checkout@v4
 
-      - name: Install build dependencies
+      - name: Install build and image dependencies
         run: |
           sudo apt-get update
           sudo apt-get install --yes \
             bc bison flex make gcc-aarch64-linux-gnu \
             binutils-aarch64-linux-gnu libssl-dev \
-            libelf-dev libncurses-dev xz-utils curl device-tree-compiler
+            libelf-dev libncurses-dev xz-utils curl \
+            device-tree-compiler debootstrap qemu-user-static \
+            binfmt-support dosfstools parted kmod python3
 
-      - name: Validate cross-toolchain
+      - name: Enable AArch64 userspace emulation
         run: |
+          test -x /usr/bin/qemu-aarch64-static
+          sudo update-binfmts --enable qemu-aarch64
           aarch64-linux-gnu-gcc --version
-          make --version
           dtc --version
 
       - name: Build kernel, modules and TubeNix TTY driver
@@ -45,7 +50,12 @@ jobs:
             -o build/artifacts/tubenux.dtbo \
             tube/tubenux-overlay.dts
 
-      - name: Verify kernel and module outputs
+      - name: Extract PiTubeDirect VPU1 firmware
+        run: |
+          python3 scripts/extract-vpu-firmware.py
+          test "$(stat -c '%s' build/firmware/tubenux/tubenux-vpu1-doorbell.bin)" -eq 612
+
+      - name: Check kernel, module and overlay outputs
         run: |
           test -s build/artifacts/Image
           test -s build/artifacts/bcm2711-rpi-4-b.dtb
@@ -53,17 +63,53 @@ jobs:
           test -s build/artifacts/tubenux.dtbo
           modinfo build/artifacts/tubenux.ko
           file build/artifacts/Image build/artifacts/tubenux.ko
+          grep -q 'CONFIG_RASPBERRYPI_FIRMWARE=y' build/artifacts/kernel.config
 
-      - name: Publish kernel and Tube transport artefacts
+      - name: Check out Raspberry Pi boot firmware
+        uses: actions/checkout@v4
+        with:
+          repository: raspberrypi/firmware
+          ref: master
+          path: firmware-src
+          sparse-checkout: |
+            boot/start4.elf
+            boot/fixup4.dat
+            boot/LICENCE.broadcom
+          sparse-checkout-cone-mode: false
+
+      - name: Stage Raspberry Pi boot firmware
+        run: |
+          mkdir -p build/boot-src
+          cp firmware-src/boot/start4.elf build/boot-src/
+          cp firmware-src/boot/fixup4.dat build/boot-src/
+          cp firmware-src/boot/LICENCE.broadcom build/boot-src/
+
+      - name: Build minimal Debian arm64 root filesystem
+        run: |
+          bash scripts/build-rootfs.sh build/rootfs build/modules
+          test -x build/rootfs/init
+          test -x build/rootfs/sbin/tube-login
+          test -s build/rootfs/lib/firmware/tubenux/tubenux-vpu1-doorbell.bin
+          test -s build/rootfs/lib/modules/*/kernel/drivers/tubenux/tubenux.ko
+
+      - name: Package Raspberry Pi 4 SD card image
+        run: |
+          bash scripts/package-sdcard.sh \
+            build/rootfs build/boot-src build/artifacts build/sdcard
+          test -s build/sdcard/tubenux-rpi4.img.gz
+          gzip -t build/sdcard/tubenux-rpi4.img.gz
+
+      - name: Publish TubeNix build artefacts
         uses: actions/upload-artifact@v4
         with:
-          name: tubenux-rpi4-kernel
+          name: tubenux-rpi4-image
           path: |
             build/artifacts/Image
             build/artifacts/bcm2711-rpi-4-b.dtb
             build/artifacts/kernel.config
             build/artifacts/tubenux.ko
             build/artifacts/tubenux.dtbo
-            build/modules
+            build/firmware/tubenux/tubenux-vpu1-doorbell.bin
+            build/sdcard/tubenux-rpi4.img.gz
           if-no-files-found: error
           retention-days: 14
