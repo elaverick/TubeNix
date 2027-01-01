@@ -628,6 +628,8 @@ static struct platform_driver tubenux_platform_driver = {
 	.probe = tubenux_probe,
 	.driver = {
 		.name = "tubenux",
+		/* Keep the module resident while VPU1 executes its DMA buffer. */
+		.owner = THIS_MODULE,
 		.of_match_table = tubenux_of_match,
 		/*
 		 * VPU1 has no stop command. Prevent unbind/removal while it is
