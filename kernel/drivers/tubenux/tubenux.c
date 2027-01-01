@@ -157,7 +157,7 @@ static int tubenux_startup_handshake(struct tubenux *tn, u32 generation)
 	unsigned int i;
 	int ret;
 
-	for (i = 0; i < sizeof(banner); i++) {
+	for (i = 0; i < sizeof(banner) - 1; i++) {
 		ret = tubenux_wait_for_tx(tn, 1, generation, banner[i]);
 		if (ret)
 			return ret;
