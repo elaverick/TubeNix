@@ -38,7 +38,7 @@ The boot image requests the BCM2711 legacy interrupt controller with `enable_gic
 
 ## Repository contents
 
-- `kernel/irqchip/irq-tubenux-fiq.c`: built-in ARM64 FIQ and Tube ULA state machine.
+- `kernel/irqchip/irq-tubenux-fiq.c`: built-in ARM64 FIQ and Tube ULA state machine. Linux-side input/output operations are dispatched to Core 0 and validate the session generation with FIQ masked before touching the register queues.
 - `kernel/include/linux/tubenux_fiq.h`: process-context register/queue API and diagnostics.
 - `kernel/drivers/tubenux/tubenux.c`: VPU1 launcher, Native ARM startup/MOS session worker and Linux TTY bridge.
 - `tube/vpu/`: PiTubeDirect-derived 612-byte VPU1 firmware source, attribution and licence.
@@ -51,7 +51,7 @@ The VPU firmware is GPL-3.0 and is distributed as a separate firmware blob with 
 
 ## Build and CI
 
-GitHub Actions is the authoritative cross-build environment. It builds the pinned Raspberry Pi 6.12.y kernel, built-in FIQ component, VPU launcher module, device-tree files and minimal Debian arm64 SD-card image. The workflow also verifies image creation and publishes the build artifact.
+GitHub Actions is the authoritative cross-build environment. It builds the pinned Raspberry Pi Linux commit `7c387778acd35e69b71d020d996cd8ddd3c8cdf6`, the built-in FIQ component, VPU launcher module, device-tree files and minimal Debian arm64 SD-card image. The workflow checks the built-in FIQ exports in `vmlinux`, verifies the module and publishes the flashable image artifact.
 
 For a local build on an Ubuntu/Debian x86-64 host, install the AArch64 GNU toolchain and kernel build dependencies, then run:
 
@@ -66,7 +66,7 @@ python3 scripts/extract-vpu-firmware.py
 
 The following cannot be established by CI alone:
 
-- Confirm that the running firmware selected the legacy interrupt controller and that Doorbell 1 reaches the ARM64 root FIQ handler.
+- Confirm that the running firmware selected the BCM2711 legacy interrupt controller and that Doorbell 1 reaches the Core 0 ARM64 root FIQ handler.
 - Measure worst-case FIQ service time against BBC Tube bus timing.
 - Verify all R1-R4 status, FIFO, read-ahead, reset and selection behaviour with real MOS bus accesses.
 - Confirm the Native ARM startup banner and R2 acknowledgement with the BBC MOS.

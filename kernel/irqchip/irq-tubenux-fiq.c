@@ -35,16 +35,17 @@
 #include <linux/tubenux_fiq.h>
 
 /*
- * The BCM2711 ARMC Core 0 bank begins at 0x7e00b200 (ARM physical
- * 0xfe00b200). Doorbell 1 is bit 3 of FIQ0_PENDING2. The matching
- * FIQ0_SET_EN_2 and FIQ0_CLR_EN_2 registers are at +0x118 and +0x128.
+ * BCM2711 legacy ARM interrupt controller used by the PiTubeDirect RPi4
+ * path. The base is 0x7e00b200 on the peripheral bus (ARM physical
+ * 0xfe00b200). Doorbell 1 is bit 3 of FIQ_basic_pending (+0x108);
+ * Enable_Basic_FIQs and Disable_Basic_FIQs are at +0x118 and +0x128.
  */
-#define TUBENUX_ARMC_CORE0_BASE		0xfe00b200
-#define TUBENUX_ARMC_CORE0_SIZE		0x12c
-#define TUBENUX_FIQ0_PENDING2		0x108
-#define TUBENUX_FIQ0_SET_EN_2		0x118
-#define TUBENUX_FIQ0_CLR_EN_2		0x128
-#define TUBENUX_IRQ0_CLR_EN_0		0x028
+#define TUBENUX_IRQ_CONTROLLER_BASE		0xfe00b200
+#define TUBENUX_IRQ_CONTROLLER_SIZE		0x12c
+#define TUBENUX_FIQ_BASIC_PENDING		0x108
+#define TUBENUX_ENABLE_BASIC_FIQS		0x118
+#define TUBENUX_DISABLE_BASIC_FIQS		0x128
+#define TUBENUX_DISABLE_BASIC_IRQS		0x028
 
 #define TUBENUX_DOORBELL1_BIT		BIT(3)
 #define TUBENUX_DOORBELL1		0xfe00b844
@@ -508,7 +509,7 @@ static void __exception_irq_entry tubenux_root_fiq_handler(struct pt_regs *regs)
 
 	(void)regs;
 	pending = readl_relaxed(state->irq_controller +
-				TUBENUX_FIQ0_PENDING2);
+				TUBENUX_FIQ_BASIC_PENDING);
 	if (!(pending & TUBENUX_DOORBELL1_BIT)) {
 		WRITE_ONCE(state->unexpected, READ_ONCE(state->unexpected) + 1);
 		tubenux_fiq_record_duration(start);
@@ -817,9 +818,9 @@ static void tubenux_fiq_start_on_core0(void *unused)
 	(void)unused;
 	flags = local_daif_save();
 	writel_relaxed(TUBENUX_DOORBELL1_BIT,
-		       tubenux_fiq.irq_controller + TUBENUX_IRQ0_CLR_EN_0);
+		       tubenux_fiq.irq_controller + TUBENUX_DISABLE_BASIC_IRQS);
 	writel_relaxed(TUBENUX_DOORBELL1_BIT,
-		       tubenux_fiq.irq_controller + TUBENUX_FIQ0_SET_EN_2);
+		       tubenux_fiq.irq_controller + TUBENUX_ENABLE_BASIC_FIQS);
 	dsb(sy);
 	WRITE_ONCE(tubenux_fiq.enabled, true);
 	local_daif_restore(flags);
@@ -857,7 +858,7 @@ static void tubenux_fiq_stop_on_core0(void *unused)
 	(void)unused;
 	flags = local_daif_save();
 	writel_relaxed(TUBENUX_DOORBELL1_BIT,
-		       tubenux_fiq.irq_controller + TUBENUX_FIQ0_CLR_EN_2);
+		       tubenux_fiq.irq_controller + TUBENUX_DISABLE_BASIC_FIQS);
 	dsb(sy);
 	WRITE_ONCE(tubenux_fiq.enabled, false);
 	local_daif_restore(flags);
@@ -962,8 +963,8 @@ static int __init tubenux_fiq_init(void)
 		mutex_init(&tubenux_fiq.tx_lock[i]);
 
 	tubenux_fiq.irq_controller =
-		ioremap(TUBENUX_ARMC_CORE0_BASE,
-			TUBENUX_ARMC_CORE0_SIZE);
+		ioremap(TUBENUX_IRQ_CONTROLLER_BASE,
+			TUBENUX_IRQ_CONTROLLER_SIZE);
 	tubenux_fiq.doorbell = ioremap(TUBENUX_DOORBELL1, sizeof(u32));
 	tubenux_fiq.doorbell_data = ioremap(TUBENUX_PWM_DAT1, sizeof(u32));
 	tubenux_fiq.tube_regs = ioremap(TUBENUX_TUBE_REGS,

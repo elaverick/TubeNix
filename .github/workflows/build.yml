@@ -12,8 +12,8 @@ permissions:
 # Keep each pushed commit's build independent. A slow or stuck older build
 # must not prevent validation of the current main revision.
 concurrency:
-  group: tubenux-build-${{ github.ref }}-${{ github.sha }}
-  cancel-in-progress: false
+  group: tubenux-build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   rpi4-image:
@@ -71,6 +71,20 @@ jobs:
           test -s build/artifacts/tubenux.dtbo
           modinfo build/artifacts/tubenux.ko
           file build/artifacts/Image build/artifacts/tubenux.ko
+          test -s build/kernel/vmlinux
+          for symbol in \
+            tubenux_fiq_start tubenux_fiq_stop tubenux_fiq_waitqueue \
+            tubenux_fiq_get_stats tubenux_fiq_status tubenux_fiq_rx_ready \
+            tubenux_fiq_read_byte tubenux_fiq_write_byte \
+            tubenux_fiq_is_selected tubenux_fiq_is_ready \
+            tubenux_fiq_is_reset_active tubenux_fiq_reset_generation \
+            tubenux_fiq_tx_pending; do
+            aarch64-linux-gnu-nm -g build/kernel/vmlinux | \
+              awk -v symbol="$symbol" '$3 == symbol { found=1 } END { exit !found }' || {
+                echo "Missing built-in TubeNix export: $symbol" >&2
+                exit 1
+              }
+          done
           grep -q 'CONFIG_TUBENUX_FIQ=y' build/artifacts/kernel.config
           grep -q 'CONFIG_RASPBERRYPI_FIRMWARE=y' build/artifacts/kernel.config
           grep -q 'CONFIG_FW_LOADER=y' build/artifacts/kernel.config

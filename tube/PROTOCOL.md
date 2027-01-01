@@ -4,7 +4,7 @@
 
 The Raspberry Pi 4 runs native AArch64 Linux. The BBC Micro remains the host and supplies its existing MOS keyboard and display. The Pi is presented as a Native ARM Tube co-processor, using the existing PiTubeDirect-compatible interface. No TubeNix sideways ROM or BBC BASIC terminal client is required.
 
-PiTubeDirect is the reference for the VPU1 bus sampler and protocol behaviour. TubeNix's kernel-side register implementation is independently written for Linux and is not copied from the GPL-3.0 PiTubeDirect C implementation.
+PiTubeDirect source revision `a524731f877ad2a6572df248191994abad2f8f2b` is the reference for the VPU1 bus sampler, Tube ULA behaviour, Native ARM startup and character MOS services. TubeNix's kernel-side register implementation is independently written for Linux and is not copied from the GPL-3.0 PiTubeDirect C implementation.
 
 ## BBC and parasite register windows
 
@@ -34,7 +34,7 @@ The VPU1 Doorbell 1 notification packs the BBC bus transaction as follows:
 
 The built-in ARM64 FIQ handler acknowledges Doorbell 1, reads the cycle payload and updates the shared Tube register/status state before returning. It does not call TTY routines, allocate memory, access filesystems, queue irq_work or schedule normal Linux work. The Linux session worker polls the bounded queues in process context (at one-jiffy intervals while waiting for data or queue credit) so the FIQ has no scheduler dependency.
 
-The boot image requests the BCM2711 legacy interrupt controller using `enable_gic=0`. Runtime routing and the timing margin must be measured on the actual Pi 4; a successful build is not proof of FIQ delivery or timing.
+The boot image requests the BCM2711 legacy interrupt controller using `enable_gic=0`. The FIQ basic-pending, enable and disable registers are at controller offsets `0x108`, `0x118` and `0x128`, respectively; Doorbell 1 is bit 3. The last/maximum handler duration is measured in architectural counter cycles and reported with the counter frequency. Runtime routing and the timing margin must be measured on the actual Pi 4; a successful build is not proof of FIQ delivery or timing.
 
 ## Selection, reset and Native ARM startup
 
