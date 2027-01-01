@@ -21,8 +21,8 @@ help:
 	@echo "  prepare-kernel - integrate TubeNix's built-in ARM64 FIQ probe"
 	@echo "  config         - configure the Raspberry Pi 4 AArch64 kernel"
 	@echo "  kernel         - build the kernel image, device trees and module headers"
-	@echo "  module         - build the TubeNix PiTubeDirect TTY driver"
-	@echo "  modules        - install the TubeNix module into build/modules"
+	@echo "  module         - build the TubeNix PiTubeDirect FIQ probe launcher"
+	@echo "  modules        - install the TubeNix FIQ probe module into build/modules"
 	@echo "  clean          - remove generated build and source directories"
 
 deps:
