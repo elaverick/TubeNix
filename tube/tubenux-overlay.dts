@@ -13,7 +13,7 @@
 	fragment@0 {
 		target-path = "/soc";
 		__overlay__ {
-			tubenux: tubenux@7e00b844 {
+			tubenux: tubenux {
 				compatible = "tubenux,rpi4-pitube";
 				interrupts = <0 35 4>;
 				status = "okay";
