@@ -25,6 +25,7 @@
 #include <linux/wait.h>
 
 #include <asm/barrier.h>
+#include <asm/daifflags.h>
 #include <asm/exception.h>
 #include <asm/irq.h>
 #include <asm/ptrace.h>
@@ -526,13 +527,24 @@ EXPORT_SYMBOL_GPL(tubenux_fiq_status);
 bool tubenux_fiq_read_byte(unsigned int reg, u8 *value)
 {
 	struct tubenux_fiq_state *state = &tubenux_fiq;
+	unsigned long flags;
 	u8 status;
+	bool available = true;
 
 	if (!value || reg < 1 || reg > 4)
 		return false;
+
+	/*
+	 * The FIQ owns the host-to-parasite registers. Mask local exceptions
+	 * while taking and retiring a byte so it cannot interrupt a partial
+	 * R3 double-byte FIFO update.
+	 */
+	flags = local_daif_save();
 	status = tubenux_get_pstat(reg);
-	if (!(status & 0x80))
-		return false;
+	if (!(status & 0x80)) {
+		available = false;
+		goto out_restore;
+	}
 
 	switch (reg) {
 	case 1:
@@ -550,19 +562,14 @@ bool tubenux_fiq_read_byte(unsigned int reg, u8 *value)
 	case 3:
 		*value = READ_ONCE(state->rx_r3[0]);
 		if (state->rx_r3_count) {
-			state->rx_r3[0] = state->rx_r3[1];
+			state->rx_r3[0] = READ_ONCE(state->rx_r3[1]);
 			state->rx_r3_count--;
 		}
+		tubenux_set_hstat(3, tubenux_hstat(3) | TUBENUX_HBIT_6);
 		if (!state->rx_r3_count) {
-			tubenux_set_hstat(3, tubenux_hstat(3) |
-					  TUBENUX_HBIT_6);
 			tubenux_set_pstat(3, status & ~0x80);
-		} else {
-			tubenux_set_hstat(3, tubenux_hstat(3) |
-					  TUBENUX_HBIT_6);
-		}
-		if (state->rx_r3_count == 0)
 			state->tube_irq &= ~TUBENUX_NMI_BIT;
+		}
 		break;
 	case 4:
 		*value = READ_ONCE(state->rx_r4);
@@ -572,9 +579,13 @@ bool tubenux_fiq_read_byte(unsigned int reg, u8 *value)
 			state->tube_irq &= ~TUBENUX_IRQ_BIT;
 		break;
 	default:
-		return false;
+		available = false;
+		break;
 	}
-	return true;
+
+out_restore:
+	local_daif_restore(flags);
+	return available;
 }
 EXPORT_SYMBOL_GPL(tubenux_fiq_read_byte);
 
