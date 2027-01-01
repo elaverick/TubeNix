@@ -79,6 +79,22 @@ struct tubenux {
 
 static struct tty_driver *tubenux_tty_driver;
 
+/* This terminal has no modem-control carrier; opening it is always ready. */
+static bool tubenux_carrier_raised(struct tty_port *port)
+{
+	return true;
+}
+
+static int tubenux_port_activate(struct tty_port *port, struct tty_struct *tty)
+{
+	return 0;
+}
+
+static const struct tty_port_operations tubenux_port_ops = {
+	.carrier_raised = tubenux_carrier_raised,
+	.activate = tubenux_port_activate,
+};
+
 /*
  * Convert an 8-bit Tube value to the split-nibble format consumed by the
  * PiTubeDirect VideoCore firmware's read-ahead register block.
@@ -454,6 +470,7 @@ static int tubenux_probe(struct platform_device *pdev)
 		return ret;
 
 	tty_port_init(&tn->port);
+	tn->port.ops = &tubenux_port_ops;
 
 	ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(32));
 	if (ret) {
