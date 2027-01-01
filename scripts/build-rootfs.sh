@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOTFS="${1:-build/rootfs}"
+MODULES="${2:-build/modules}"
+KERNEL_RELEASE="$(cat build/kernel.release)"
+SUITE="${DEBIAN_SUITE:-bookworm}"
+MIRROR="${DEBIAN_MIRROR:-http://deb.debian.org/debian}"
+
+ROOTFS="$(realpath -m "$ROOTFS")"
+MODULES="$(realpath -m "$MODULES")"
+
+if [[ ! -d "$MODULES/lib/modules/$KERNEL_RELEASE" ]]; then
+  echo "Missing installed kernel modules for $KERNEL_RELEASE at $MODULES" >&2
+  exit 1
+fi
+
+sudo rm -rf "$ROOTFS"
+sudo mkdir -p "$ROOTFS"
+
+sudo debootstrap --arch=arm64 --foreign --variant=minbase \
+  "$SUITE" "$ROOTFS" "$MIRROR"
+
+sudo cp /usr/bin/qemu-aarch64-static "$ROOTFS/usr/bin/qemu-aarch64-static"
+sudo cp /etc/resolv.conf "$ROOTFS/etc/resolv.conf"
+sudo update-binfmts --enable qemu-aarch64 >/dev/null 2>&1 || true
+
+sudo chroot "$ROOTFS" /debootstrap/debootstrap --second-stage
+
+sudo tee "$ROOTFS/etc/apt/sources.list" >/dev/null <<EOF
+deb $MIRROR $SUITE main
+deb http://deb.debian.org/debian-security $SUITE-security main
+EOF
+
+# Do not attempt to start daemons during an offline image build.
+sudo tee "$ROOTFS/usr/sbin/policy-rc.d" >/dev/null <<'EOF'
+#!/bin/sh
+exit 101
+EOF
+sudo chmod 755 "$ROOTFS/usr/sbin/policy-rc.d"
+
+sudo chroot "$ROOTFS" apt-get update
+sudo chroot "$ROOTFS" apt-get install --yes --no-install-recommends \
+  bash busybox-static kmod iproute2 iputils-ping procps less ca-certificates
+
+# The stock BusyBox init/getty applets are used; Bash is the interactive shell.
+if ! sudo chroot "$ROOTFS" /bin/busybox --list | grep -qx init; then
+  echo "busybox-static package does not contain init" >&2
+  exit 1
+fi
+if ! sudo chroot "$ROOTFS" /bin/busybox --list | grep -qx getty; then
+  echo "busybox-static package does not contain getty" >&2
+  exit 1
+fi
+
+sudo install -D -m 0755 rootfs/init "$ROOTFS/init"
+sudo ln -sfn /init "$ROOTFS/sbin/init"
+sudo install -D -m 0644 rootfs/inittab "$ROOTFS/etc/inittab"
+sudo install -D -m 0755 rootfs/rcS "$ROOTFS/etc/init.d/rcS"
+sudo install -D -m 0755 rootfs/tube-login "$ROOTFS/sbin/tube-login"
+sudo install -D -m 0644 rootfs/profile "$ROOTFS/etc/profile"
+sudo install -D -m 0644 rootfs/modules-load.conf \
+  "$ROOTFS/etc/modules-load.d/tubenux.conf"
+
+sudo mkdir -p "$ROOTFS/lib/modules"
+sudo cp -a "$MODULES/lib/modules/$KERNEL_RELEASE" \
+  "$ROOTFS/lib/modules/"
+sudo depmod -b "$ROOTFS" "$KERNEL_RELEASE"
+
+echo "tubenux" | sudo tee "$ROOTFS/etc/modules" >/dev/null
+echo "tubenux" | sudo tee "$ROOTFS/etc/hostname" >/dev/null
+sudo tee "$ROOTFS/etc/issue" >/dev/null <<'EOF'
+TubeNix - Linux on the Raspberry Pi with a BBC Micro Tube terminal
+EOF
+
+sudo mkdir -p "$ROOTFS/root"
+sudo tee "$ROOTFS/root/.bashrc" >/dev/null <<'EOF'
+export TERM=dumb
+export PS1='tubenux:\w# '
+EOF
+
+# Remove build-only QEMU and apt caches from the target filesystem.
+sudo rm -f "$ROOTFS/usr/bin/qemu-aarch64-static"
+sudo rm -f "$ROOTFS/usr/sbin/policy-rc.d"
+sudo rm -rf "$ROOTFS/var/lib/apt/lists/"* "$ROOTFS/var/cache/apt/archives/"*
+sudo chown -R root:root "$ROOTFS"
+
+echo "Root filesystem ready: $ROOTFS"
