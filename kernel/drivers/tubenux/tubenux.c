@@ -384,6 +384,8 @@ static int tubenux_launch_vpu1(struct tubenux *tn)
 	}
 
 	memcpy(tn->vpu_code, fw->data, fw->size);
+	/* Publish the complete firmware image before asking VideoCore to run it. */
+	dma_wmb();
 	release_firmware(fw);
 
 	/*
@@ -603,4 +605,5 @@ module_init(tubenux_init);
  */
 MODULE_DESCRIPTION("TubeNix PiTubeDirect-backed Linux TTY");
 MODULE_AUTHOR("TubeNix contributors");
+MODULE_FIRMWARE("tubenux/tubenux-vpu1-doorbell.bin");
 MODULE_LICENSE("GPL");
