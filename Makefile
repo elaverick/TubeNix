@@ -1,6 +1,6 @@
 SHELL := /bin/bash
 
-# Raspberry Pi maintain the kernel tree containing bcm2711_defconfig.
+# Raspberry Pi's stable 6.12.y branch includes the BCM2711 defconfig.
 KERNEL_VERSION ?= rpi-6.12.y
 KERNEL_REPO ?= https://github.com/raspberrypi/linux.git
 KERNEL_ARCH ?= arm64
