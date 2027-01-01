@@ -72,6 +72,10 @@ if [[ ! -s "$VPU_FIRMWARE" ]]; then
 fi
 sudo install -D -m 0644 "$VPU_FIRMWARE" \
   "$ROOTFS/lib/firmware/tubenux/tubenux-vpu1-doorbell.bin"
+sudo install -D -m 0644 tube/vpu/LICENSE.PiTubeDirect \
+  "$ROOTFS/usr/share/doc/tubenux-vpu-firmware/copyright"
+sudo install -D -m 0644 tube/vpu/README.md \
+  "$ROOTFS/usr/share/doc/tubenux-vpu-firmware/README"
 
 sudo mkdir -p "$ROOTFS/lib/modules"
 sudo cp -a "$MODULES/lib/modules/$KERNEL_RELEASE" \
