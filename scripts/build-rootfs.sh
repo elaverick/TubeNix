@@ -62,7 +62,7 @@ sudo chmod 755 "$ROOTFS/usr/sbin/policy-rc.d"
 
 sudo chroot "$ROOTFS" env DEBIAN_FRONTEND=noninteractive apt-get update
 sudo chroot "$ROOTFS" env DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends \
-  bash busybox-static kmod iproute2 iputils-ping procps less ca-certificates
+  bash busybox-static login passwd kmod iproute2 iputils-ping procps less ca-certificates
 
 # The stock BusyBox init/getty applets are used; Bash is the interactive shell.
 if ! sudo chroot "$ROOTFS" /bin/busybox --list | grep -qx init; then
@@ -73,6 +73,10 @@ if ! sudo chroot "$ROOTFS" /bin/busybox --list | grep -qx getty; then
   echo "busybox-static package does not contain getty" >&2
   exit 1
 fi
+if [[ ! -x "$ROOTFS/bin/login" || ! -x "$ROOTFS/usr/bin/passwd" ]]; then
+  echo "Debian login and passwd utilities were not installed" >&2
+  exit 1
+fi
 
 sudo install -D -m 0755 rootfs/init "$ROOTFS/init"
 sudo ln -sfn /init "$ROOTFS/sbin/init"
@@ -80,6 +84,7 @@ sudo install -D -m 0644 rootfs/inittab "$ROOTFS/etc/inittab"
 sudo install -D -m 0755 rootfs/rcS "$ROOTFS/etc/init.d/rcS"
 sudo install -D -m 0755 rootfs/serial-login "$ROOTFS/sbin/serial-login"
 sudo install -D -m 0755 rootfs/tube-login "$ROOTFS/sbin/tube-login"
+sudo install -D -m 0644 rootfs/securetty "$ROOTFS/etc/securetty"
 sudo install -D -m 0755 rootfs/tubenux-fiq-status "$ROOTFS/usr/sbin/tubenux-fiq-status"
 sudo install -D -m 0644 rootfs/profile "$ROOTFS/etc/profile"
 sudo install -D -m 0644 rootfs/modules-load.conf \
@@ -108,7 +113,7 @@ sudo depmod -b "$ROOTFS" "$KERNEL_RELEASE"
 echo "tubenux" | sudo tee "$ROOTFS/etc/modules" >/dev/null
 echo "tubenux" | sudo tee "$ROOTFS/etc/hostname" >/dev/null
 sudo tee "$ROOTFS/etc/issue" >/dev/null <<'EOF'
-TubeNix - Raspberry Pi Linux with BBC Micro Tube FIQ bring-up
+TubeNix - Raspberry Pi Linux text terminal
 EOF
 
 sudo mkdir -p "$ROOTFS/root"

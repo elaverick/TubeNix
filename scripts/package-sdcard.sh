@@ -37,6 +37,18 @@ test -x "$ROOTFS/sbin/serial-login" || {
   echo "Root filesystem has no serial recovery login program" >&2
   exit 1
 }
+test -x "$ROOTFS/bin/login" || {
+  echo "Root filesystem has no Linux login program" >&2
+  exit 1
+}
+test -x "$ROOTFS/usr/bin/passwd" || {
+  echo "Root filesystem has no passwd utility" >&2
+  exit 1
+}
+grep -qx 'ttyTUBE0' "$ROOTFS/etc/securetty" || {
+  echo "Root login is not permitted on ttyTUBE0" >&2
+  exit 1
+}
 test -x "$ROOTFS/usr/sbin/tubenux-fiq-status" || {
   echo "Root filesystem has no TubeNix FIQ status utility" >&2
   exit 1

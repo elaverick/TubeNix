@@ -9,9 +9,10 @@ on:
 permissions:
   contents: read
 
-# Let the active build finish, keeping only the newest pending run.
+# Keep each pushed commit's build independent. A slow or stuck older build
+# must not prevent validation of the current main revision.
 concurrency:
-  group: tubenux-build-${{ github.ref }}
+  group: tubenux-build-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:

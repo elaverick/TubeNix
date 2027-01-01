@@ -1,0 +1,4 @@
+# Root login is permitted on the local recovery and Tube terminals.
+console
+ttyAMA0
+ttyTUBE0

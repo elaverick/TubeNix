@@ -5,15 +5,15 @@ The target root filesystem is a minimal Debian arm64 userspace. Linux and all us
 ## Included userspace
 
 - Debian arm64 base system.
-- Bash and BusyBox static init/getty.
+- Bash, Debian's normal login/passwd utilities, and BusyBox static init/getty.
 - kmod for loading the `tubenux` VPU1 launcher and Native ARM MOS-to-TTY bridge.
 - Basic diagnostic tools: iproute2, ping, procps, less and CA certificates.
 - Mounted devtmpfs, procfs, sysfs, tmpfs and devpts.
 - A serial recovery getty on `ttyAMA0`.
-- A selection-gated getty on `ttyTUBE0`, using the normal Linux TTY line discipline and Bash.
+- A selection-gated getty on `ttyTUBE0`, presenting a normal Linux username/password prompt before Bash.
 - `/usr/sbin/tubenux-fiq-status` to inspect FIQ counters and interrupt-controller messages.
 
-`ttyTUBE0` is registered at boot, but its TTY port activation blocks until the BBC selects co-processor 15 and the Native ARM startup handshake completes. Deselect or reset hangs up the session. The serial getty remains available for recovery.
+`ttyTUBE0` is registered at boot, but its TTY port activation blocks until the BBC selects co-processor 15 and the Native ARM startup handshake completes. Deselect or reset hangs up the session. Root authentication is permitted on `ttyTUBE0`; set the root password from the serial recovery shell before the first BBC login.
 
 ## Boot flow
 
@@ -29,3 +29,12 @@ The firmware binary is generated from the attributed source array in `tube/vpu/t
 ## Build
 
 `scripts/build-rootfs.sh` takes the kernel module installation tree produced by `make modules` and creates `build/rootfs`. It expects the VPU firmware blob under `build/firmware/tubenux/`. The CI workflow invokes the extraction step before building the root filesystem.
+## First login
+
+The serial recovery getty intentionally opens a root Bash shell without authentication so the image remains recoverable during bring-up. On first boot, connect to the PL011 serial console and run:
+
+```sh
+passwd
+```
+
+Choose a root password. The BBC Tube terminal then presents the standard Debian login prompt; log in as `root` using that password. The serial recovery console remains available if Tube bring-up fails.

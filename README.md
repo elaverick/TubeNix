@@ -12,10 +12,10 @@ The repository now contains the core software path for a selection-gated Linux t
 - The FIQ component models the host/parasite data and status paths for R1-R4, including the bounded R1 and R3 parasite-to-host queues, reset state and Native ARM processor selection ID 15.
 - The VPU1 sampler is loaded and launched by the `tubenux` platform driver.
 - The driver registers `/dev/ttyTUBE0` and provides a small Native ARM-style MOS bridge: the parasite startup banner/acknowledgement, OS_ReadC keyboard requests on R2 and character output through R1.
-- The Linux TTY line discipline handles canonical input, editing, echo and signal processing. BusyBox getty starts Bash only after the selection and startup handshake has completed.
-- A PL011 serial login remains available for recovery.
+- The Linux TTY line discipline handles canonical input, editing, echo and signal processing. BusyBox getty presents a normal username/password prompt only after the selection and startup handshake completes.
+- A PL011 serial recovery shell remains available; set the root password there with `passwd` before the first BBC login.
 
-The intended BBC sequence is to select Native ARM co-processor 15 using the usual MOS selection command and then issue Ctrl-Break. The Linux system boots independently; the BBC login is gated until the co-processor is selected and the startup exchange completes.
+The intended BBC sequence is to select Native ARM co-processor 15 using the usual MOS selection command and then issue Ctrl-Break. The Linux system boots independently; the BBC login is gated until the co-processor is selected and the startup exchange completes. The terminal then shows a real Linux login prompt rather than automatically opening a root shell.
 
 This is an implementation milestone, not a claim of proven hardware operation. The FIQ path, Tube register timings, MOS handshake and interactive terminal still need to be tested on a physical Pi 4, Tube interface and BBC Micro. A successful cross-build does not prove bus-cycle timing or electrical compatibility.
 
