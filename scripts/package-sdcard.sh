@@ -77,14 +77,6 @@ parted -s "$IMAGE" mkpart primary fat32 1MiB 513MiB
 parted -s "$IMAGE" set 1 boot on
 parted -s "$IMAGE" mkpart primary ext4 513MiB 2048MiB
 
-LOOPDEV="$(sudo losetup --find --show --partscan "$IMAGE")"
-sudo partprobe "$LOOPDEV"
-sudo udevadm settle
-test -b "${LOOPDEV}p1" && test -b "${LOOPDEV}p2" || {
-  echo "Loop partition devices were not created for $LOOPDEV" >&2
-  exit 1
-}
-
 cleanup() {
   set +e
   sudo umount "$BOOT_MOUNT" 2>/dev/null
@@ -94,6 +86,14 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
+
+LOOPDEV="$(sudo losetup --find --show --partscan "$IMAGE")"
+sudo partprobe "$LOOPDEV"
+sudo udevadm settle
+test -b "${LOOPDEV}p1" && test -b "${LOOPDEV}p2" || {
+  echo "Loop partition devices were not created for $LOOPDEV" >&2
+  exit 1
+}
 
 sudo mkfs.vfat -F 32 "${LOOPDEV}p1"
 sudo mkfs.ext4 -F -L TUBENIX_ROOT "${LOOPDEV}p2"
