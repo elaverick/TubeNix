@@ -1,5 +1,8 @@
 #!/bin/sh
 export TERM=dumb
+export LANG=C
 export HISTFILE=/root/.bash_history
-export PS1='tubenux:\w# '
+# BBC Micro Mode 7 is a 40-column by 25-row text display.
+stty rows 25 cols 40 2>/dev/null || true
+export PS1='tubenux:\\w# '
 exec /bin/bash --login -i
