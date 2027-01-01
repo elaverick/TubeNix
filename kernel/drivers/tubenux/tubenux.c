@@ -306,6 +306,14 @@ static const struct tty_port_operations tubenux_tty_port_ops = {
 	.carrier_raised = tubenux_tty_carrier_raised,
 };
 
+static int tubenux_tty_install(struct tty_driver *driver,
+				struct tty_struct *tty)
+{
+	struct tubenux *tn = driver->driver_state;
+
+	return tty_port_install(&tn->tty_port, driver, tty);
+}
+
 static int tubenux_tty_open(struct tty_struct *tty, struct file *file)
 {
 	struct tubenux *tn = tty->driver->driver_state;
@@ -378,7 +386,7 @@ static void tubenux_tty_flush_buffer(struct tty_struct *tty)
 }
 
 static const struct tty_operations tubenux_tty_ops = {
-	.install = tty_port_install,
+	.install = tubenux_tty_install,
 	.open = tubenux_tty_open,
 	.close = tubenux_tty_close,
 	.write = tubenux_tty_write,
