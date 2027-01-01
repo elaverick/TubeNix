@@ -127,8 +127,7 @@ int tubenux_fiq_start(void)
 	dsb(sy);
 	WRITE_ONCE(state->enabled, true);
 
-	pr_info("tubenux-fiq: Doorbell 1 routed to ARM64 FIQ
-");
+	pr_info("tubenux-fiq: Doorbell 1 routed to ARM64 FIQ\n");
 	return 0;
 }
 EXPORT_SYMBOL_GPL(tubenux_fiq_start);
