@@ -94,6 +94,7 @@ struct tubenux_fiq_state {
 	u8 rx_r4;
 	u8 rx_r3_count;
 	bool rx_r3_ready;
+	bool r3_tx_drained;
 	u8 rx_status[4];
 
 	/* Control/status state which is not represented in the MMIO window. */
@@ -144,6 +145,7 @@ static void tubenux_reset_ula(void)
 	state->rx_r4 = 0;
 	state->rx_r3_count = 0;
 	state->rx_r3_ready = false;
+	state->r3_tx_drained = false;
 	state->copro_command = 0;
 	state->tube_irq &= ~(TUBENUX_RESET_BIT | TUBENUX_NMI_BIT |
 			     TUBENUX_IRQ_BIT);
@@ -178,6 +180,35 @@ static u32 tubenux_tx_depth(unsigned int reg)
 		return (tubenux_hstat(1) & TUBENUX_HBIT_4) ?
 			TUBENUX_R3_FIFO_DEPTH : 1;
 	return 1;
+}
+
+/* Keep R3 host-to-parasite readiness separate from transmit FIFO credit. */
+static void tubenux_update_r3_rx_status(void)
+{
+	struct tubenux_fiq_state *state = &tubenux_fiq;
+	u32 capacity = tubenux_tx_depth(3);
+
+	state->rx_r3_ready = state->rx_r3_count >= capacity;
+	if (state->rx_r3_ready) {
+		tubenux_set_pstat(3, tubenux_get_pstat(3) | 0x80);
+		tubenux_set_hstat(3,
+				  tubenux_hstat(3) & ~TUBENUX_HBIT_6);
+	} else {
+		tubenux_set_pstat(3, tubenux_get_pstat(3) & ~0x80);
+		tubenux_set_hstat(3,
+				  tubenux_hstat(3) | TUBENUX_HBIT_6);
+	}
+}
+
+static void tubenux_update_r3_nmi(void)
+{
+	struct tubenux_fiq_state *state = &tubenux_fiq;
+	bool pending = state->rx_r3_ready || state->r3_tx_drained;
+
+	if (pending && (tubenux_hstat(1) & TUBENUX_HBIT_3))
+		state->tube_irq |= TUBENUX_NMI_BIT;
+	else
+		state->tube_irq &= ~TUBENUX_NMI_BIT;
 }
 
 /*
@@ -230,23 +261,23 @@ static void tubenux_host_read(unsigned int reg)
 		return;
 	}
 
-	/* R3 has a two-byte parasite-to-host FIFO. */
+	/* R3 has a mode-selected one- or two-byte parasite-to-host FIFO. */
 	if (tail != head) {
 		next = tail + 1;
 		smp_store_release(&state->tx_tail[2], next);
 		tubenux_set_pstat(3, tubenux_get_pstat(3) | 0x40);
 		if (next != head) {
+			state->r3_tx_drained = false;
 			writel_relaxed(
 				TUBENUX_BYTE_TO_WORD(
 					READ_ONCE(state->tx_fifo[2][next & TUBENUX_FIFO_MASK])),
 				state->tube_regs + 5 * sizeof(u32));
 		} else {
+			state->r3_tx_drained = true;
 			hstat &= ~TUBENUX_HBIT_7;
 			tubenux_set_hstat(3, hstat);
 		}
-		if ((tubenux_hstat(1) & TUBENUX_HBIT_3) &&
-		    next == head)
-			state->tube_irq |= TUBENUX_NMI_BIT;
+		tubenux_update_r3_nmi();
 	}
 }
 
@@ -280,19 +311,11 @@ static void tubenux_host_write(unsigned int reg, u8 value)
 		/* Native ARM speed/VDU commands are not needed for a text TTY. */
 		break;
 	case 5:
-		capacity = (tubenux_hstat(1) & TUBENUX_HBIT_4) ? 2 : 1;
+		capacity = tubenux_tx_depth(3);
 		if (state->rx_r3_count < capacity) {
 			state->rx_r3[state->rx_r3_count++] = value;
-			if (state->rx_r3_count >= capacity) {
-				state->rx_r3_ready = true;
-				tubenux_set_pstat(3,
-						  tubenux_get_pstat(3) | 0x80);
-				tubenux_set_hstat(3,
-						  hstat & ~TUBENUX_HBIT_6);
-			}
-			if ((tubenux_hstat(1) & TUBENUX_HBIT_3) &&
-			    state->rx_r3_count >= capacity)
-				state->tube_irq |= TUBENUX_NMI_BIT;
+			tubenux_update_r3_rx_status();
+			tubenux_update_r3_nmi();
 		} else {
 			state->overflows++;
 		}
@@ -319,14 +342,10 @@ static void tubenux_host_control_write(u8 value)
 	struct tubenux_fiq_state *state = &tubenux_fiq;
 	u32 hstat = tubenux_hstat(1);
 	u32 mask = TUBENUX_BYTE_TO_WORD(value & 0x3f);
-	bool nmi_before, nmi_after;
-	u32 r3_capacity;
 
 	if (!(state->tube_irq & TUBENUX_ENABLE_BIT))
 		return;
 
-	nmi_before = (hstat & TUBENUX_HBIT_4) ?
-		(state->rx_r3_count > 1) : (state->rx_r3_count > 0);
 	if (value & 0x80) {
 		if (value & 0x40) {
 			tubenux_reset_ula();
@@ -339,33 +358,14 @@ static void tubenux_host_control_write(u8 value)
 	}
 	tubenux_set_hstat(1, hstat);
 
-	/*
-	 * R3's host-to-parasite queue becomes readable when the configured
-	 * one- or two-byte receive capacity is satisfied. Keep this separate
-	 * from the parasite-to-host transmit-credit bit (PSTAT3.6).
-	 */
-	r3_capacity = (hstat & TUBENUX_HBIT_4) ? 2 : 1;
-	state->rx_r3_ready = state->rx_r3_count >= r3_capacity;
-	if (state->rx_r3_ready) {
-		tubenux_set_pstat(3, tubenux_get_pstat(3) | 0x80);
-		tubenux_set_hstat(3,
-				  tubenux_hstat(3) & ~TUBENUX_HBIT_6);
-	} else {
-		tubenux_set_pstat(3, tubenux_get_pstat(3) & ~0x80);
-		tubenux_set_hstat(3,
-				  tubenux_hstat(3) | TUBENUX_HBIT_6);
-	}
-
+	/* A control change can alter R3's one-/two-byte receive threshold. */
+	tubenux_update_r3_rx_status();
 	if (hstat & TUBENUX_HBIT_5)
 		state->tube_irq |= TUBENUX_RESET_BIT;
 	else
 		state->tube_irq &= ~TUBENUX_RESET_BIT;
 
-	if (!(nmi_before && (hstat & TUBENUX_HBIT_3)) &&
-	    nmi_after && (hstat & TUBENUX_HBIT_3))
-		state->tube_irq |= TUBENUX_NMI_BIT;
-	if (!nmi_after || !(hstat & TUBENUX_HBIT_3))
-		state->tube_irq &= ~TUBENUX_NMI_BIT;
+	tubenux_update_r3_nmi();
 
 	state->tube_irq &= ~TUBENUX_IRQ_BIT;
 	if ((hstat & TUBENUX_HBIT_1) && (tubenux_get_pstat(1) & 0x80))
@@ -373,7 +373,6 @@ static void tubenux_host_control_write(u8 value)
 	if ((hstat & TUBENUX_HBIT_2) && (tubenux_get_pstat(4) & 0x80))
 		state->tube_irq |= TUBENUX_IRQ_BIT;
 }
-
 /* One notification contains the BBC host's Tube bus transaction. */
 static bool tubenux_tube_cycle(u32 mail)
 {
@@ -578,12 +577,8 @@ bool tubenux_fiq_read_byte(unsigned int reg, u8 *value)
 			state->rx_r3[0] = READ_ONCE(state->rx_r3[1]);
 			state->rx_r3_count--;
 		}
-		if (!state->rx_r3_count) {
-			state->rx_r3_ready = false;
-			tubenux_set_pstat(3, tubenux_get_pstat(3) & ~0x80);
-			state->tube_irq &= ~TUBENUX_NMI_BIT;
-		}
-		tubenux_set_hstat(3, tubenux_hstat(3) | TUBENUX_HBIT_6);
+		tubenux_update_r3_rx_status();
+		tubenux_update_r3_nmi();
 		break;
 	case 4:
 		*value = READ_ONCE(state->rx_r4);
@@ -645,8 +640,19 @@ int tubenux_fiq_write_byte(unsigned int reg, u8 value)
 			       state->tube_regs + (2 * reg - 1) * sizeof(u32));
 	smp_store_release(&state->tx_head[reg - 1], head + 1);
 
-	hstat = tubenux_hstat(reg) | TUBENUX_HBIT_7;
-	tubenux_set_hstat(reg, hstat);
+	hstat = tubenux_hstat(reg);
+	if (reg == 3) {
+		/* R3 host reads become valid only at the selected FIFO depth. */
+		if (used + 1 >= depth)
+			hstat |= TUBENUX_HBIT_7;
+		else
+			hstat &= ~TUBENUX_HBIT_7;
+		tubenux_set_hstat(reg, hstat);
+		state->r3_tx_drained = false;
+		tubenux_update_r3_nmi();
+	} else {
+		tubenux_set_hstat(reg, hstat | TUBENUX_HBIT_7);
+	}
 out_restore:
 	local_daif_restore(flags);
 	mutex_unlock(&state->tx_lock[reg - 1]);
