@@ -9,8 +9,7 @@ on:
 permissions:
   contents: read
 
-# Keep one active build and the newest queued build. A later push must not
-# cancel a long-running kernel compile or silently discard the only result.
+# Let the active build finish, keeping only the newest pending run.
 concurrency:
   group: tubenux-build-${{ github.ref }}
   cancel-in-progress: false
@@ -34,18 +33,19 @@ jobs:
             device-tree-compiler debootstrap qemu-user-static \
             binfmt-support dosfstools parted kmod python3
 
-      - name: Enable AArch64 userspace emulation
+      - name: Validate build tools and script syntax
         run: |
           test -x /usr/bin/qemu-aarch64-static
           sudo update-binfmts --enable qemu-aarch64
           aarch64-linux-gnu-gcc --version
           dtc --version
-
-      - name: Build kernel, modules and TubeNix TTY driver
-        run: make modules KERNEL_VERSION=rpi-6.12.y JOBS="$(nproc)"
+          bash -n scripts/build-rootfs.sh scripts/package-sdcard.sh
+          sh -n rootfs/init rootfs/rcS rootfs/tube-login rootfs/bash_profile
+          python3 -m py_compile scripts/extract-vpu-firmware.py
 
       - name: Compile TubeNix device-tree overlay
         run: |
+          mkdir -p build/artifacts
           dtc -@ -I dts -O dtb \
             -o build/artifacts/tubenux.dtbo \
             tube/tubenux-overlay.dts
@@ -55,7 +55,10 @@ jobs:
           python3 scripts/extract-vpu-firmware.py
           test "$(stat -c '%s' build/firmware/tubenux/tubenux-vpu1-doorbell.bin)" -eq 612
 
-      - name: Check kernel, module and overlay outputs
+      - name: Build Raspberry Pi kernel, modules and TubeNix TTY driver
+        run: make modules KERNEL_VERSION=rpi-6.12.y JOBS="$(nproc)"
+
+      - name: Verify kernel and TubeNix module configuration
         run: |
           test -s build/artifacts/Image
           test -s build/artifacts/bcm2711-rpi-4-b.dtb
