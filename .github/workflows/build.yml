@@ -64,6 +64,12 @@ jobs:
           modinfo build/artifacts/tubenux.ko
           file build/artifacts/Image build/artifacts/tubenux.ko
           grep -q 'CONFIG_RASPBERRYPI_FIRMWARE=y' build/artifacts/kernel.config
+          grep -q 'CONFIG_FW_LOADER=y' build/artifacts/kernel.config
+          grep -q 'CONFIG_MMC=y' build/artifacts/kernel.config
+          grep -q 'CONFIG_MMC_SDHCI_IPROC=y' build/artifacts/kernel.config
+          grep -q 'CONFIG_EXT4_FS=y' build/artifacts/kernel.config
+          grep -q 'CONFIG_VFAT_FS=y' build/artifacts/kernel.config
+          grep -q 'CONFIG_DEVTMPFS_MOUNT=y' build/artifacts/kernel.config
 
       - name: Check out Raspberry Pi boot firmware
         uses: actions/checkout@v4
