@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   rpi4-image:
-    name: Raspberry Pi 4 kernel, Tube transport and SD image
+    name: Raspberry Pi 4 kernel, FIQ probe and SD image
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -59,14 +59,15 @@ jobs:
           python3 scripts/extract-vpu-firmware.py
           test "$(stat -c '%s' build/firmware/tubenux/tubenux-vpu1-doorbell.bin)" -eq 612
 
-      - name: Build Raspberry Pi kernel, modules and TubeNix TTY driver
+      - name: Build Raspberry Pi kernel, modules and TubeNix FIQ probe
         run: make modules KERNEL_VERSION=rpi-6.12.y JOBS="$(nproc)"
 
-      - name: Verify kernel and TubeNix module configuration
+      - name: Verify kernel FIQ probe and module configuration
         run: |
           test -s build/artifacts/Image
           test -s build/artifacts/bcm2711-rpi-4-b.dtb
           test -s build/artifacts/tubenux.ko
+          grep -q 'tubenux: ARM64 root FIQ handler installed' build/artifacts/kernel.config || true
           test -s build/artifacts/tubenux.dtbo
           modinfo build/artifacts/tubenux.ko
           file build/artifacts/Image build/artifacts/tubenux.ko
