@@ -183,27 +183,41 @@ static u32 tubenux_tx_depth(unsigned int reg)
 }
 
 /* Keep R3 host-to-parasite readiness separate from transmit FIFO credit. */
-static void tubenux_update_r3_rx_status(void)
+static void tubenux_update_r3_rx_status(bool mode_changed)
 {
 	struct tubenux_fiq_state *state = &tubenux_fiq;
 	u32 capacity = tubenux_tx_depth(3);
+	u32 hstat = tubenux_hstat(3);
 
-	state->rx_r3_ready = state->rx_r3_count >= capacity;
-	if (state->rx_r3_ready) {
-		tubenux_set_pstat(3, tubenux_get_pstat(3) | 0x80);
-		tubenux_set_hstat(3,
-				  tubenux_hstat(3) & ~TUBENUX_HBIT_6);
-	} else {
-		tubenux_set_pstat(3, tubenux_get_pstat(3) & ~0x80);
-		tubenux_set_hstat(3,
-				  tubenux_hstat(3) | TUBENUX_HBIT_6);
-	}
+	/*
+	 * Once a complete R3 packet is available, keep it readable until the
+	 * entire one- or two-byte packet has been consumed. In double-byte
+	 * mode, reading byte one must not make byte two disappear.
+	 */
+	if (mode_changed)
+		state->rx_r3_ready = state->rx_r3_count >= capacity;
+	else if (!state->rx_r3_count)
+		state->rx_r3_ready = false;
+	else if (state->rx_r3_count >= capacity)
+		state->rx_r3_ready = true;
+
+	if (state->rx_r3_count >= capacity)
+		hstat &= ~TUBENUX_HBIT_6;
+	else if (!state->rx_r3_count)
+		hstat |= TUBENUX_HBIT_6;
+	tubenux_set_hstat(3, hstat);
 }
 
 static void tubenux_update_r3_nmi(void)
 {
 	struct tubenux_fiq_state *state = &tubenux_fiq;
 	bool pending = state->rx_r3_ready || state->r3_tx_drained;
+
+	/* PSTAT3.7 reflects the R3 NMI/data-ready condition. */
+	if (pending)
+		tubenux_set_pstat(3, tubenux_get_pstat(3) | 0x80);
+	else
+		tubenux_set_pstat(3, tubenux_get_pstat(3) & ~0x80);
 
 	if (pending && (tubenux_hstat(1) & TUBENUX_HBIT_3))
 		state->tube_irq |= TUBENUX_NMI_BIT;
@@ -314,7 +328,7 @@ static void tubenux_host_write(unsigned int reg, u8 value)
 		capacity = tubenux_tx_depth(3);
 		if (state->rx_r3_count < capacity) {
 			state->rx_r3[state->rx_r3_count++] = value;
-			tubenux_update_r3_rx_status();
+			tubenux_update_r3_rx_status(false);
 			tubenux_update_r3_nmi();
 		} else {
 			state->overflows++;
@@ -359,7 +373,8 @@ static void tubenux_host_control_write(u8 value)
 	tubenux_set_hstat(1, hstat);
 
 	/* A control change can alter R3's one-/two-byte receive threshold. */
-	tubenux_update_r3_rx_status();
+	tubenux_update_r3_rx_status(
+		!!((hstat ^ tubenux_hstat(1)) & TUBENUX_HBIT_4));
 	if (hstat & TUBENUX_HBIT_5)
 		state->tube_irq |= TUBENUX_RESET_BIT;
 	else
@@ -577,7 +592,7 @@ bool tubenux_fiq_read_byte(unsigned int reg, u8 *value)
 			state->rx_r3[0] = READ_ONCE(state->rx_r3[1]);
 			state->rx_r3_count--;
 		}
-		tubenux_update_r3_rx_status();
+		tubenux_update_r3_rx_status(false);
 		tubenux_update_r3_nmi();
 		break;
 	case 4:
