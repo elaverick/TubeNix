@@ -16,12 +16,12 @@ TUBENUX_MODULE_DIR := $(CURDIR)/kernel/drivers/tubenux
 
 help:
 	@echo "TubeNix build targets:"
-	@echo "  deps     - show required host build dependencies"
+	@echo "  deps     - show host build dependencies"
 	@echo "  source   - fetch the Raspberry Pi Linux source tree"
 	@echo "  config   - configure the Raspberry Pi 4 AArch64 kernel"
-	@echo "  kernel   - build the kernel image, modules and device trees"
+	@echo "  kernel   - build the kernel image, device trees and module headers"
 	@echo "  module   - build the TubeNix PiTubeDirect TTY driver"
-	@echo "  modules  - install kernel and TubeNix modules into build/modules"
+	@echo "  modules  - install only the TubeNix module into build/modules"
 	@echo "  clean    - remove generated build and source directories"
 
 deps:
@@ -33,8 +33,7 @@ deps:
 	@command -v flex >/dev/null || { echo "Missing flex" >&2; exit 1; }
 	@command -v perl >/dev/null || { echo "Missing perl" >&2; exit 1; }
 
-# Use a shallow, single-branch clone. A filtered clone without --depth 1 can
-# still transfer the entire kernel commit history and stall hosted CI runners.
+# Use a shallow, single-branch clone to avoid transferring the kernel history.
 source: deps
 	@mkdir -p "$(SOURCES_DIR)"
 	@if [ ! -d "$(KERNEL_DIR)/.git" ]; then \
@@ -52,7 +51,7 @@ config: source
 	$(MAKE) -C "$(KERNEL_DIR)" O="$(BUILD_DIR)/kernel" ARCH="$(KERNEL_ARCH)" CROSS_COMPILE="$(CROSS_COMPILE)" olddefconfig
 
 kernel: config
-	$(MAKE) -C "$(KERNEL_DIR)" O="$(BUILD_DIR)/kernel" ARCH="$(KERNEL_ARCH)" CROSS_COMPILE="$(CROSS_COMPILE)" -j$(JOBS) Image modules dtbs
+	$(MAKE) -C "$(KERNEL_DIR)" O="$(BUILD_DIR)/kernel" ARCH="$(KERNEL_ARCH)" CROSS_COMPILE="$(CROSS_COMPILE)" -j$(JOBS) Image dtbs modules_prepare
 	@mkdir -p "$(BUILD_DIR)/artifacts"
 	cp "$(BUILD_DIR)/kernel/arch/arm64/boot/Image" "$(BUILD_DIR)/artifacts/Image"
 	cp "$(BUILD_DIR)/kernel/arch/arm64/boot/dts/broadcom/bcm2711-rpi-4-b.dtb" "$(BUILD_DIR)/artifacts/bcm2711-rpi-4-b.dtb"
@@ -66,10 +65,12 @@ module: kernel
 	cp "$(TUBENUX_MODULE_DIR)/tubenux.ko" "$(BUILD_DIR)/artifacts/tubenux.ko"
 
 modules: module
-	$(MAKE) -C "$(KERNEL_DIR)" O="$(BUILD_DIR)/kernel" ARCH="$(KERNEL_ARCH)" CROSS_COMPILE="$(CROSS_COMPILE)" INSTALL_MOD_PATH="$(BUILD_DIR)/modules" modules_install
-	$(MAKE) -C "$(KERNEL_DIR)" O="$(BUILD_DIR)/kernel" ARCH="$(KERNEL_ARCH)" CROSS_COMPILE="$(CROSS_COMPILE)" M="$(TUBENUX_MODULE_DIR)" INSTALL_MOD_PATH="$(BUILD_DIR)/modules" modules_install
-	depmod -b "$(BUILD_DIR)/modules" "$$(cat "$(BUILD_DIR)/kernel.release")"
-	@echo "Kernel modules installed under $(BUILD_DIR)/modules"
+	@KREL="$$(cat "$(BUILD_DIR)/kernel.release")"; \
+	  DEST="$(BUILD_DIR)/modules/lib/modules/$$KREL/extra"; \
+	  mkdir -p "$$DEST"; \
+	  cp "$(TUBENUX_MODULE_DIR)/tubenux.ko" "$$DEST/tubenux.ko"; \
+	  depmod -b "$(BUILD_DIR)/modules" "$$KREL"
+	@echo "TubeNix module installed under $(BUILD_DIR)/modules"
 
 clean:
 	rm -rf "$(BUILD_DIR)" "$(SOURCES_DIR)"
