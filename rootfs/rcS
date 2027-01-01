@@ -7,5 +7,5 @@ if [ -x /sbin/modprobe ]; then
     /sbin/modprobe tubenux || echo "TubeNix: failed to load tubenux" >/dev/console
 fi
 
-# Leave the serial console usable for recovery; the main login is on ttyTUBE0.
+# Keep the serial console available; Tube login remains disabled during FIQ bring-up.
 exit 0

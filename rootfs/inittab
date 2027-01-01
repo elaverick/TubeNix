@@ -1,4 +1,4 @@
-# TubeNix uses a conventional Linux TTY for the BBC terminal.
+# TubeNix currently exposes only the serial recovery terminal.
 ::sysinit:/etc/init.d/rcS
 # Tube login is intentionally disabled until Tube ULA and MOS services exist.
 ttyAMA0::respawn:/bin/busybox getty -n -l /sbin/serial-login -L 115200 ttyAMA0 vt100
