@@ -1,8 +1,8 @@
 config TUBENUX
-	tristate "TubeNix PiTubeDirect FIQ feasibility probe"
-	depends on ARM64 && RASPBERRYPI_FIRMWARE
+	tristate "TubeNix Native ARM MOS terminal bridge"
+	depends on ARM64 && RASPBERRYPI_FIRMWARE && TUBENUX_FIQ
 	help
-	  Launch the PiTubeDirect VPU1 Tube bus sampler on Raspberry Pi 4
-	  and drain its Doorbell 1 notifications through the built-in
-	  ARM64 FIQ capture interface. This is a transport feasibility
-	  probe; it does not yet provide a Tube ULA, MOS services or a TTY.
+	  Launch the PiTubeDirect VPU1 bus sampler, register /dev/ttyTUBE0
+	  and bridge the Native ARM startup exchange and MOS character
+	  services to a Linux TTY. The built-in TubeNix FIQ component must
+	  be enabled to maintain Tube bus register and FIFO state.

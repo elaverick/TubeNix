@@ -15,14 +15,15 @@ if ! grep -q '^config TUBENUX_FIQ$' "$KERNEL_DIR/drivers/irqchip/Kconfig"; then
   cat >> "$KERNEL_DIR/drivers/irqchip/Kconfig" <<'EOF'
 
 config TUBENUX_FIQ
-	bool "TubeNix ARM64 FIQ transport probe"
+	bool "TubeNix ARM64 Tube ULA and FIQ transport"
 	depends on ARM64 && ARCH_BCM2835
 	select IRQ_WORK
 	help
-	  Install an ARM64 root FIQ handler for the Raspberry Pi 4
-	  PiTubeDirect Doorbell 1 source. This is a feasibility probe:
-	  it captures VPU bus notifications but does not implement the
-	  Tube ULA or the Acorn co-processor protocol.
+	  Install the TubeNix ARM64 root FIQ handler for the Raspberry Pi 4
+	  PiTubeDirect Doorbell 1 source. The handler maintains the Tube
+	  register and status state, including the R1-R4 data paths, reset
+	  and processor selection. The Raspberry Pi must boot with the
+	  BCM2711 legacy interrupt controller selected (enable_gic=0).
 EOF
 fi
 

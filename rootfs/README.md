@@ -6,7 +6,7 @@ The target root filesystem is a minimal Debian arm64 userspace. Linux and all us
 
 - Debian arm64 base system.
 - Bash and BusyBox static init/getty.
-- kmod for loading the `tubenux` VPU1/FIQ capture module.
+- kmod for loading the `tubenux` VPU1 launcher and Native ARM MOS-to-TTY bridge.
 - Basic diagnostic tools: iproute2, ping, procps, less and CA certificates.
 - Mounted devtmpfs, procfs, sysfs, tmpfs and devpts.
 - A serial recovery getty on `ttyAMA0`.
