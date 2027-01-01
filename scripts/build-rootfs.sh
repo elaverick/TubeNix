@@ -26,20 +26,20 @@ sudo cp /usr/bin/qemu-aarch64-static "$ROOTFS/usr/bin/qemu-aarch64-static"
 # Use the real upstream resolver inside the chroot. On systemd-resolved
 # hosts, /etc/resolv.conf may point only at the host loopback stub.
 RESOLVER_FILE=/etc/resolv.conf
-if grep -Eq '^nameserver[[:space:]]+(127\\.|::1)' "$RESOLVER_FILE"; then
+if grep -Eq '^nameserver[[:space:]]+(127\.|::1)' "$RESOLVER_FILE"; then
   for candidate in \
     /run/systemd/resolve/resolv.conf \
     /run/NetworkManager/no-stub-resolv.conf; do
     if [[ -s "$candidate" ]] && \
        grep -q '^nameserver' "$candidate" && \
-       ! grep -Eq '^nameserver[[:space:]]+(127\\.|::1)' "$candidate"; then
+       ! grep -Eq '^nameserver[[:space:]]+(127\.|::1)' "$candidate"; then
       RESOLVER_FILE="$candidate"
       break
     fi
   done
 fi
 sudo cp "$RESOLVER_FILE" "$ROOTFS/etc/resolv.conf"
-if grep -Eq '^nameserver[[:space:]]+(127\\.|::1)' "$ROOTFS/etc/resolv.conf"; then
+if grep -Eq '^nameserver[[:space:]]+(127\.|::1)' "$ROOTFS/etc/resolv.conf"; then
   echo "No non-loopback DNS resolver is available for the ARM64 chroot" >&2
   exit 1
 fi
