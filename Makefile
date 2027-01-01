@@ -60,7 +60,7 @@ kernel: config
 	@echo "Kernel artefacts are in $(BUILD_DIR)/artifacts"
 
 module: kernel
-	$(MAKE) -C "$(KERNEL_DIR)" O="$(BUILD_DIR)/kernel" ARCH="$(KERNEL_ARCH)" CROSS_COMPILE="$(CROSS_COMPILE)" M="$(TUBENUX_MODULE_DIR)" modules
+	$(MAKE) -C "$(KERNEL_DIR)" O="$(BUILD_DIR)/kernel" ARCH="$(KERNEL_ARCH)" CROSS_COMPILE="$(CROSS_COMPILE)" KBUILD_MODPOST_WARN=1 M="$(TUBENUX_MODULE_DIR)" modules
 	@mkdir -p "$(BUILD_DIR)/artifacts"
 	cp "$(TUBENUX_MODULE_DIR)/tubenux.ko" "$(BUILD_DIR)/artifacts/tubenux.ko"
 
