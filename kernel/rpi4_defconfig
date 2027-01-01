@@ -32,3 +32,4 @@ CONFIG_VT=y
 CONFIG_VT_CONSOLE=y
 CONFIG_SERIAL_8250=y
 CONFIG_SERIAL_8250_CONSOLE=y
+# Disable symbol version CRC generation: TubeNix is the only external module.\n# CONFIG_MODVERSIONS is not set\n
