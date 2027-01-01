@@ -63,6 +63,8 @@ cp "$ARTIFACTS/tubenux.dtbo" "$OUTPUT/boot/overlays/tubenux.dtbo"
 
 cat > "$OUTPUT/boot/config.txt" <<'EOF'
 arm_64bit=1
+# PiTubeDirect uses the BCM2711 legacy interrupt controller FIQ path.
+enable_gic=0
 enable_uart=1
 kernel=Image
 device_tree=bcm2711-rpi-4-b.dtb
