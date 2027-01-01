@@ -72,6 +72,7 @@ jobs:
           file build/artifacts/Image build/artifacts/tubenux.ko
           grep -q 'CONFIG_RASPBERRYPI_FIRMWARE=y' build/artifacts/kernel.config
           grep -q 'CONFIG_FW_LOADER=y' build/artifacts/kernel.config
+          grep -q 'CONFIG_PINCTRL_BCM2835=y' build/artifacts/kernel.config
           grep -q 'CONFIG_MMC=y' build/artifacts/kernel.config
           grep -q 'CONFIG_MMC_SDHCI_IPROC=y' build/artifacts/kernel.config
           grep -q 'CONFIG_EXT4_FS=y' build/artifacts/kernel.config
