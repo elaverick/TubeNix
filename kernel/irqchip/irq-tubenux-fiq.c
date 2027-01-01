@@ -15,23 +15,27 @@
 #include <linux/debugfs.h>
 #include <linux/init.h>
 #include <linux/irq_work.h>
+#include <linux/module.h>
+#include <linux/export.h>
 #include <linux/io.h>
 #include <linux/kernel.h>
 #include <linux/seq_file.h>
 #include <linux/uaccess.h>
 #include <linux/wait.h>
 
+#include <asm/barrier.h>
 #include <asm/irq.h>
 #include <asm/ptrace.h>
 
 #include <linux/tubenux_fiq.h>
 
 #define TUBENUX_IRQ_CONTROLLER_BASE	0xfe00b200
-#define TUBENUX_IRQ_CONTROLLER_SIZE	0x120
+#define TUBENUX_IRQ_CONTROLLER_SIZE	0x12c
 #define TUBENUX_FIQ_BASIC_PENDING	0x108
 #define TUBENUX_ENABLE_BASIC_IRQS	0x018
 #define TUBENUX_DISABLE_BASIC_IRQS	0x028
 #define TUBENUX_ENABLE_BASIC_FIQS	0x118
+#define TUBENUX_DISABLE_BASIC_FIQS	0x128
 
 #define TUBENUX_DOORBELL1_BIT		BIT(3)
 #define TUBENUX_DOORBELL1		0xfe00b844
