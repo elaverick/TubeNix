@@ -22,7 +22,28 @@ sudo debootstrap --arch=arm64 --foreign --variant=minbase \
   "$SUITE" "$ROOTFS" "$MIRROR"
 
 sudo cp /usr/bin/qemu-aarch64-static "$ROOTFS/usr/bin/qemu-aarch64-static"
-sudo cp /etc/resolv.conf "$ROOTFS/etc/resolv.conf"
+
+# Use the real upstream resolver inside the chroot. On systemd-resolved
+# hosts, /etc/resolv.conf may point only at the host loopback stub.
+RESOLVER_FILE=/etc/resolv.conf
+if grep -Eq '^nameserver[[:space:]]+(127\\.|::1)' "$RESOLVER_FILE"; then
+  for candidate in \
+    /run/systemd/resolve/resolv.conf \
+    /run/NetworkManager/no-stub-resolv.conf; do
+    if [[ -s "$candidate" ]] && \
+       grep -q '^nameserver' "$candidate" && \
+       ! grep -Eq '^nameserver[[:space:]]+(127\\.|::1)' "$candidate"; then
+      RESOLVER_FILE="$candidate"
+      break
+    fi
+  done
+fi
+sudo cp "$RESOLVER_FILE" "$ROOTFS/etc/resolv.conf"
+if grep -Eq '^nameserver[[:space:]]+(127\\.|::1)' "$ROOTFS/etc/resolv.conf"; then
+  echo "No non-loopback DNS resolver is available for the ARM64 chroot" >&2
+  exit 1
+fi
+
 sudo update-binfmts --enable qemu-aarch64 >/dev/null 2>&1 || true
 
 sudo chroot "$ROOTFS" /debootstrap/debootstrap --second-stage
@@ -39,8 +60,8 @@ exit 101
 EOF
 sudo chmod 755 "$ROOTFS/usr/sbin/policy-rc.d"
 
-sudo chroot "$ROOTFS" apt-get update
-sudo chroot "$ROOTFS" apt-get install --yes --no-install-recommends \
+sudo chroot "$ROOTFS" env DEBIAN_FRONTEND=noninteractive apt-get update
+sudo chroot "$ROOTFS" env DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends \
   bash busybox-static kmod iproute2 iputils-ping procps less ca-certificates
 
 # The stock BusyBox init/getty applets are used; Bash is the interactive shell.
