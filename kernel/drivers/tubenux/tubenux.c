@@ -213,9 +213,8 @@ static irqreturn_t tubenux_doorbell_irq(int irq, void *data)
 	 * bus-cycle payload is published by PiTubeDirect in PWM_DAT1.
 	 */
 	status = ioread32(tn->doorbell);
-	if (!(status & BIT(1)))
-		return IRQ_NONE;
-
+	/* The IRQ is dedicated to Doorbell 1; the read acknowledges it. */
+	(void)status;
 	mail = ioread32(tn->doorbell_data);
 	tubenux_handle_cycle(tn, mail);
 
