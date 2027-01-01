@@ -3,13 +3,13 @@
   30 PRINT "TubeNix terminal client"
   40 PRINT "Press ESC to return to BBC BASIC."
   50 PRINT
-  60 REM BBC host R1 status/data are at &FEF8/&FEF9.
+  60 REM BBC host R1 status/data are at &FEE0/&FEE1.
   70 REPEAT
   80   K%=INKEY(0)
-  90   S%=?&FEF8
- 100   IF K%>=0 AND (S% AND &40)<>0 THEN ?&FEF9=K%
+  90   S%=?&FEE0
+ 100   IF K%>=0 AND (S% AND &40)<>0 THEN ?&FEE1=K%
  110   IF (S% AND &80)<>0 THEN
- 120     C%=?&FEF9
+ 120     C%=?&FEE1
  130     IF C%=127 THEN VDU 8,32,8 ELSE VDU C%
  140   ENDIF
  150 UNTIL FALSE
