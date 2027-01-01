@@ -1,37 +1,57 @@
-# Tube console transport
+# TubeNix terminal protocol
 
-## Contract
+## Roles
 
-The Tube-facing terminal endpoint must provide a byte stream in each direction:
+The Raspberry Pi is the Linux computer and the BBC Micro is the terminal. Linux runs on the Pi's native ARM core. PiTubeDirect's VideoCore VPU1 code performs the timing-sensitive GPIO sampling and presents Tube cycles to the ARM processor through Doorbell 1.
 
-- **BBC to Pi:** keyboard and terminal input bytes.
-- **Pi to BBC:** terminal output bytes.
+The BBC-side program is a small BBC BASIC terminal client. It does not run Linux, host a filesystem or interpret shell commands.
 
-Linux should expose the connection as a TTY so Bash and terminal applications use ordinary reads, writes, termios settings and job control.
+## BBC-side byte stream
 
-## Protocol facts to establish
+The supplied `terminal.bas` uses the BBC host's Tube R1 registers:
 
-Before implementing a driver, record the exact versions and evidence for:
+| Register | BBC address | Meaning |
+|---|---:|---|
+| R1 status | `&FEF8` | Bit 6: BBC may write a byte; bit 7: Pi has a byte ready |
+| R1 data | `&FEF9` | Full-duplex byte data |
 
-1. PiTubeDirect hardware revision and physical connection.
-2. PiTubeDirect firmware/software revision running on the Pi.
-3. Tube host protocol and channel allocation used by the BBC-side terminal client.
-4. Packet framing, maximum transfer size, status/handshake semantics and flow control.
-5. Reset, disconnect and error behaviour.
-6. How the BBC client enters/exits terminal mode and handles cursor control, character sets and control keys.
+The BBC program polls R1 status. It writes one keyboard byte to R1 data when bit 6 is set and reads one output byte from R1 data when bit 7 is set. MODE 7 supplies the initial 40x25 display. Backspace and Escape are handled by the BBC-side client.
 
-Do not infer Tube channel semantics from generic second-processor Tube documentation alone. The BBC-to-Pi Tube host role and the PiTubeDirect implementation must be treated as the source of truth.
+## Pi-side bus notifications
 
-## Implementation boundary
+PiTubeDirect's VPU1 doorbell firmware publishes Tube bus-cycle notifications in the Doorbell 1 data register. The packed 32-bit notification follows PiTubeDirect's `tube_io_handler()` layout:
 
-The Pi is the Tube host and owns Linux execution. The BBC-side code is only the terminal endpoint. It must not be responsible for scheduling Linux processes, hosting a filesystem, or interpreting shell commands.
+| Bits | Meaning |
+|---|---|
+| 23..16 | Data bus byte |
+| 12 | Tube reset asserted |
+| 11 | RnW: 1 for read, 0 for write |
+| 10..8 | Tube register address |
 
-A first prototype may use a userspace transport process while the protocol is validated. The target integration is a Linux TTY driver which:
-- registers a dedicated TTY device;
-- queues received bytes into the TTY flip buffer;
-- transmits writes with correct framing and flow control;
-- supports useful termios settings where applicable;
-- prevents unbounded buffering and handles back-pressure;
-- reports transport failure without hanging the kernel.
+The Linux driver acknowledges Doorbell 1, reads the published cycle and handles R1 data transfers. The VPU owns the time-critical bus loop; the ARM-side handler only processes the event after the VPU has sampled the bus.
 
-A separate serial console should remain available for kernel diagnostics during early hardware development.
+## Linux interface
+
+The kernel module registers `/dev/ttyTUBE0`. It uses the Linux TTY flip buffer for BBC-to-Pi input and a bounded transmit FIFO for Pi-to-BBC output. The usual TTY line discipline provides canonical input, echo, CR/LF conversion and job control for Bash.
+
+The driver models the Tube host-side status registers required for R1 operation. R2-R4 are not exposed as a general-purpose co-processor service API. The implementation is intentionally limited to the terminal's R1 data stream.
+
+## VPU firmware
+
+The VPU1 byte program is derived from PiTubeDirect's `vidcore/tubevc.s` Doorbell 1 implementation and the corresponding firmware array. It is kept as a separate firmware file at:
+
+```
+/lib/firmware/tubenux/tubenux-vpu1-doorbell.bin
+```
+
+The driver requests it using the Linux firmware loader and invokes the Pi firmware `TAG_LAUNCH_VPU1` property. The launch arguments follow PiTubeDirect's `start_vc_ula()` contract: Tube register address, Pi 4 LED type, delay value, address GPIO mapping, reserved argument and test-pin mask. The VPU entry point is supplied as an ARM physical address; its DMA bus handle is retained separately for coherent-memory management.
+
+The VPU binary remains separate from the GPL-2.0 kernel module. Its source array and the PiTubeDirect GPL-3.0 licence are preserved in `tube/vpu/`.
+
+## Known limits
+
+- The BBC client is a custom terminal program, not a full MOS co-processor client.
+- R2-R4 block transfers and the native ARM co-processor SWI service set are not implemented.
+- The BBC screen is treated as a 40x25 MODE 7 text terminal. ANSI cursor addressing, colours, alternate character sets and full-screen terminal applications are not supported.
+- The PL011 serial console remains available for recovery and kernel diagnostics.
+- Correct signalling, timing and keyboard/display operation must still be checked on the physical Pi 4, PiTubeDirect interface and BBC Micro.
