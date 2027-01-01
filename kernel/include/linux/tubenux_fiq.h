@@ -12,6 +12,9 @@ struct tubenux_fiq_stats {
 	u32 unexpected;
 	u32 last_event;
 	u32 reset_generation;
+	u64 fiq_last_cycles;
+	u64 fiq_max_cycles;
+	u64 counter_frequency;
 	u8 selected_coprocessor;
 	bool enabled;
 	bool selected;

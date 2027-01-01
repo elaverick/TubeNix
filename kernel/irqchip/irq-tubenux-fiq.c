@@ -30,6 +30,7 @@
 #include <asm/exception.h>
 #include <asm/irq.h>
 #include <asm/ptrace.h>
+#include <asm/sysreg.h>
 
 #include <linux/tubenux_fiq.h>
 
@@ -109,6 +110,9 @@ struct tubenux_fiq_state {
 	u8 selected_coprocessor;
 	u8 tube_irq;
 	u32 reset_generation;
+	u64 fiq_last_cycles;
+	u64 fiq_max_cycles;
+	u64 counter_frequency;
 	bool reset_active;
 	bool reset_seen;
 
@@ -486,9 +490,20 @@ static bool tubenux_tube_cycle(u32 mail)
  * The VPU Doorbell source is the only FIQ source TubeNix enables. The
  * handler performs the ULA state transition before publishing diagnostics.
  */
+static void tubenux_fiq_record_duration(u64 start)
+{
+	u64 duration = read_sysreg(cntvct_el0) - start;
+	u64 previous_max = READ_ONCE(tubenux_fiq.fiq_max_cycles);
+
+	WRITE_ONCE(tubenux_fiq.fiq_last_cycles, duration);
+	if (duration > previous_max)
+		WRITE_ONCE(tubenux_fiq.fiq_max_cycles, duration);
+}
+
 static void __exception_irq_entry tubenux_root_fiq_handler(struct pt_regs *regs)
 {
 	struct tubenux_fiq_state *state = &tubenux_fiq;
+	u64 start = read_sysreg(cntvct_el0);
 	u32 pending, mail;
 	bool wake;
 
@@ -497,6 +512,7 @@ static void __exception_irq_entry tubenux_root_fiq_handler(struct pt_regs *regs)
 				TUBENUX_FIQ0_PENDING2);
 	if (!(pending & TUBENUX_DOORBELL1_BIT)) {
 		WRITE_ONCE(state->unexpected, READ_ONCE(state->unexpected) + 1);
+		tubenux_fiq_record_duration(start);
 		return;
 	}
 
@@ -510,6 +526,9 @@ static void __exception_irq_entry tubenux_root_fiq_handler(struct pt_regs *regs)
 	/* Only wake Linux when a session, input byte or output slot changed. */
 	if (wake)
 		irq_work_queue(&state->notify_work);
+
+	/* Cycles are measured on the same architectural counter as cntfrq_el0. */
+	tubenux_fiq_record_duration(start);
 }
 
 static void tubenux_fiq_notify(struct irq_work *work)
@@ -829,6 +848,9 @@ void tubenux_fiq_get_stats(struct tubenux_fiq_stats *stats)
 	stats->reset_seen = READ_ONCE(tubenux_fiq.reset_seen);
 	stats->ready = tubenux_fiq_is_ready();
 	stats->reset_generation = READ_ONCE(tubenux_fiq.reset_generation);
+	stats->fiq_last_cycles = READ_ONCE(tubenux_fiq.fiq_last_cycles);
+	stats->fiq_max_cycles = READ_ONCE(tubenux_fiq.fiq_max_cycles);
+	stats->counter_frequency = READ_ONCE(tubenux_fiq.counter_frequency);
 }
 EXPORT_SYMBOL_GPL(tubenux_fiq_get_stats);
 
@@ -849,6 +871,12 @@ static int tubenux_fiq_stats_show(struct seq_file *seq, void *unused)
 	seq_printf(seq, "reset_seen: %u\n", stats.reset_seen);
 	seq_printf(seq, "session_ready: %u\n", stats.ready);
 	seq_printf(seq, "reset_generation: %u\n", stats.reset_generation);
+	seq_printf(seq, "counter_frequency_hz: %llu\n",
+		   (unsigned long long)stats.counter_frequency);
+	seq_printf(seq, "fiq_last_cycles: %llu\n",
+		   (unsigned long long)stats.fiq_last_cycles);
+	seq_printf(seq, "fiq_max_cycles: %llu\n",
+		   (unsigned long long)stats.fiq_max_cycles);
 	return 0;
 }
 
@@ -892,6 +920,7 @@ static int __init tubenux_fiq_init(void)
 
 	/* The ULA is enabled only when the BBC selects Native ARM ID 15. */
 	tubenux_fiq.tube_irq = 0;
+	tubenux_fiq.counter_frequency = read_sysreg(cntfrq_el0);
 	tubenux_reset_ula();
 
 	/*
