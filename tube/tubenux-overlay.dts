@@ -2,19 +2,52 @@
 /dts-v1/;
 /plugin/;
 
- /*
-  * PiTubeDirect's VideoCore VPU1 firmware raises ARM Doorbell 1.
-  * On BCM2711 this is GIC SPI 35. Doorbell 0 (SPI 34) remains owned
-  * by the normal Raspberry Pi VCHIQ driver.
-  */
- / {
+/*
+ * PiTubeDirect's VideoCore VPU1 firmware raises ARM Doorbell 1.
+ * On BCM2711 this is GIC SPI 35. Doorbell 0 (SPI 34) remains owned
+ * by the normal Raspberry Pi VCHIQ driver.
+ *
+ * Match PiTubeDirect's GPIO setup before launching the VPU:
+ * - Tube data, control and address lines are inputs.
+ * - GPIO21 is the bus-sampler test pin.
+ * - GPIO20/GPIO16 are the additional PiTubeDirect test outputs.
+ * - GPIO42 is the Pi 4 activity LED.
+ */
+
+/ {
 	compatible = "brcm,bcm2711";
 
 	fragment@0 {
+		target = <&gpio>;
+		__overlay__ {
+			tubenux_bus_pins: tubenux_bus_pins {
+				/* D0-D7, PHI2, nTUBE, nRST, RnW, A2, A1, A0 */
+				brcm,pins = <8 9 10 11 22 23 24 25
+					     7 17 4 18 3 2 27>;
+				/* GPIO input, no internal pull */
+				brcm,function = <0 0 0 0 0 0 0 0
+						 0 0 0 0 0 0 0>;
+				brcm,pull = <0 0 0 0 0 0 0 0
+					     0 0 0 0 0 0 0>;
+			};
+
+			tubenux_output_pins: tubenux_output_pins {
+				/* PiTubeDirect test pins and Pi 4 ACT LED */
+				brcm,pins = <21 20 16 42>;
+				/* GPIO output, no internal pull */
+				brcm,function = <1 1 1 1>;
+				brcm,pull = <0 0 0 0>;
+			};
+		};
+	};
+
+	fragment@1 {
 		target-path = "/soc";
 		__overlay__ {
 			tubenux: tubenux {
 				compatible = "tubenux,rpi4-pitube";
+				pinctrl-names = "default";
+				pinctrl-0 = <&tubenux_bus_pins &tubenux_output_pins>;
 				interrupts = <0 35 4>;
 				status = "okay";
 			};
