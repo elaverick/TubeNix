@@ -14,6 +14,7 @@
  */
 
 #include <linux/dma-mapping.h>
+#include <linux/firmware.h>
 #include <linux/interrupt.h>
 #include <linux/io.h>
 #include <linux/kfifo.h>
@@ -26,7 +27,6 @@
 
 #include <soc/bcm2835/raspberrypi-firmware.h>
 
-#include <tubenux_vpu1_firmware.h>
 
 #define TUBENUX_LAUNCH_VPU1_TAG 0x00030013
 
@@ -43,7 +43,6 @@
 #define TUBE_HBIT_0 BIT(8)
 
 #define TUBE_TX_FIFO_SIZE 4096
-#define TUBE_RX_FIFO_SIZE 4096
 
 #define TUBE_GPU_TUBE_REG_ADDR 0x7e0000a0
 #define TUBE_PI4_LED_TYPE 4
@@ -62,12 +61,16 @@ struct tubenux {
 	struct rpi_firmware *firmware;
 	void *vpu_code;
 	dma_addr_t vpu_code_dma;
+	size_t vpu_code_size;
 
 	struct tty_port port;
 	struct kfifo tx_fifo;
 	spinlock_t lock;
 
 	u32 hstat1;
+	u32 hstat2;
+	u32 hstat3;
+	u32 hstat4;
 	u8 r1_current;
 	bool r1_current_valid;
 	bool started;
@@ -87,7 +90,27 @@ static inline u32 tubenux_byte_to_word(u8 value)
 
 static void tubenux_write_hstat1(struct tubenux *tn)
 {
-	iowrite32(tn->hstat1, tn->tube_regs + TUBE_REG_R1_STATUS * sizeof(u32));
+	iowrite32(tn->hstat1, tn->tube_regs + 0 * sizeof(u32));
+}
+
+static void tubenux_reset_ula(struct tubenux *tn)
+{
+	/*
+	 * Match PiTubeDirect's tube_reset() host-side status register values.
+	 * HSTAT1 bit 6 allows the BBC to write the next R1 byte; bit 7
+	 * advertises a byte queued by the parasite for the BBC to read.
+	 */
+	tn->hstat1 = TUBE_HBIT_6 | TUBE_HBIT_3 |
+		     TUBE_HBIT_2 | TUBE_HBIT_1;
+	tn->hstat2 = TUBE_HBIT_6 | TUBE_HBIT_5 | TUBE_HBIT_4 |
+		     TUBE_HBIT_3 | TUBE_HBIT_2 | TUBE_HBIT_1 | TUBE_HBIT_0;
+	tn->hstat3 = tn->hstat2 | TUBE_HBIT_7;
+	tn->hstat4 = tn->hstat2;
+
+	iowrite32(tn->hstat1, tn->tube_regs + 0 * sizeof(u32));
+	iowrite32(tn->hstat2, tn->tube_regs + 2 * sizeof(u32));
+	iowrite32(tn->hstat3, tn->tube_regs + 4 * sizeof(u32));
+	iowrite32(tn->hstat4, tn->tube_regs + 6 * sizeof(u32));
 }
 
 /*
@@ -137,10 +160,7 @@ static void tubenux_handle_cycle(struct tubenux *tn, u32 mail)
 		/* Physical Tube reset: clear the terminal FIFOs and reinitialise R1. */
 		kfifo_reset(&tn->tx_fifo);
 		tn->r1_current_valid = false;
-		tn->hstat1 = TUBE_HBIT_6 | TUBE_HBIT_5 | TUBE_HBIT_4 |
-			     TUBE_HBIT_3 | TUBE_HBIT_2 | TUBE_HBIT_1 |
-			     TUBE_HBIT_0;
-		tn->hstat1 |= TUBE_HBIT_3 | TUBE_HBIT_2 | TUBE_HBIT_1;
+		tubenux_reset_ula(tn);
 		tubenux_prime_r1_locked(tn);
 		spin_unlock_irqrestore(&tn->lock, flags);
 		return;
@@ -152,12 +172,7 @@ static void tubenux_handle_cycle(struct tubenux *tn, u32 mail)
 			if (value & 0x40) {
 				kfifo_reset(&tn->tx_fifo);
 				tn->r1_current_valid = false;
-				tn->hstat1 = TUBE_HBIT_6 | TUBE_HBIT_5 |
-					     TUBE_HBIT_4 | TUBE_HBIT_3 |
-					     TUBE_HBIT_2 | TUBE_HBIT_1 |
-					     TUBE_HBIT_0;
-				tn->hstat1 |= TUBE_HBIT_3 | TUBE_HBIT_2 |
-					      TUBE_HBIT_1;
+				tubenux_reset_ula(tn);
 				tubenux_prime_r1_locked(tn);
 			} else {
 				tn->hstat1 |= tubenux_byte_to_word(value & 0x3f);
@@ -242,14 +257,14 @@ static void tubenux_close(struct tty_struct *tty, struct file *filp)
 		tty_port_close(&tn->port, tty, filp);
 }
 
-static int tubenux_write(struct tty_struct *tty, const unsigned char *buf,
-			 int count)
+static ssize_t tubenux_write(struct tty_struct *tty, const u8 *buf,
+			     size_t count)
 {
 	struct tubenux *tn = tty->driver_data;
 	unsigned long flags;
 	unsigned int copied;
 
-	if (!tn || count <= 0)
+	if (!tn || !count)
 		return 0;
 
 	spin_lock_irqsave(&tn->lock, flags);
@@ -263,8 +278,17 @@ static int tubenux_write(struct tty_struct *tty, const unsigned char *buf,
 static unsigned int tubenux_write_room(struct tty_struct *tty)
 {
 	struct tubenux *tn = tty->driver_data;
+	unsigned long flags;
+	unsigned int room;
 
-	return tn ? kfifo_avail(&tn->tx_fifo) : 0;
+	if (!tn)
+		return 0;
+
+	spin_lock_irqsave(&tn->lock, flags);
+	room = kfifo_avail(&tn->tx_fifo);
+	spin_unlock_irqrestore(&tn->lock, flags);
+
+	return room;
 }
 
 static unsigned int tubenux_chars_in_buffer(struct tty_struct *tty)
@@ -307,26 +331,57 @@ static const struct tty_operations tubenux_tty_ops = {
 
 static int tubenux_launch_vpu1(struct tubenux *tn)
 {
+	const struct firmware *fw;
+	phys_addr_t code_phys;
 	u32 args[7];
 	int ret;
 
-	tn->vpu_code = dma_alloc_coherent(tn->dev, TUBENUX_VPU1_FIRMWARE_LEN,
-					  &tn->vpu_code_dma, GFP_KERNEL);
-	if (!tn->vpu_code)
-		return -ENOMEM;
+	ret = request_firmware(&fw, "tubenux/tubenux-vpu1-doorbell.bin",
+			       tn->dev);
+	if (ret) {
+		dev_err(tn->dev, "unable to load VPU1 firmware: %d\n", ret);
+		return ret;
+	}
 
-	memcpy(tn->vpu_code, tubenux_vpu1_doorbell,
-	       TUBENUX_VPU1_FIRMWARE_LEN);
+	/* Guard against accidentally booting a truncated or mismatched blob. */
+	if (fw->size != 612) {
+		dev_err(tn->dev, "unexpected VPU1 firmware size: %zu\n", fw->size);
+		release_firmware(fw);
+		return -EINVAL;
+	}
+
+	tn->vpu_code_size = fw->size;
+	tn->vpu_code = dma_alloc_coherent(tn->dev, tn->vpu_code_size,
+					  &tn->vpu_code_dma, GFP_KERNEL);
+	if (!tn->vpu_code) {
+		release_firmware(fw);
+		return -ENOMEM;
+	}
+
+	memcpy(tn->vpu_code, fw->data, fw->size);
+	release_firmware(fw);
 
 	/*
-	 * Keep the same entry contract as PiTubeDirect's start_vc_ula():
+	 * PiTubeDirect passes the VPU entry point as a plain ARM physical
+	 * address. The DMA API handle is a bus address and may include the
+	 * BCM2711 DMA offset, so it is not the entry point firmware expects.
+	 */
+	code_phys = virt_to_phys(tn->vpu_code);
+	if (upper_32_bits(code_phys)) {
+		dev_err(tn->dev, "VPU1 code is outside the firmware address range\n");
+		ret = -ERANGE;
+		goto err_free_code;
+	}
+
+	/*
+	 * Keep the PiTubeDirect start_vc_ula() entry contract:
 	 * r0=Tube register block, r1=Pi4 LED wiring, r2=bus delay,
 	 * r3=BBC address-bus GPIO mapping, r4=reserved, r5=debug pin.
 	 */
-	args[0] = lower_32_bits(tn->vpu_code_dma);
+	args[0] = lower_32_bits(code_phys);
 	args[1] = TUBE_GPU_TUBE_REG_ADDR;
 	args[2] = TUBE_PI4_LED_TYPE;
-	args[3] = 0;
+	args[3] = 0; /* PiTubeDirect's default tube_delay */
 	args[4] = (TUBE_PI4_A2_PIN << 16) |
 		  (TUBE_PI4_A1_PIN << 8) |
 		  TUBE_PI4_A0_PIN;
@@ -337,16 +392,20 @@ static int tubenux_launch_vpu1(struct tubenux *tn)
 				    args, sizeof(args));
 	if (ret) {
 		dev_err(tn->dev, "firmware refused VPU1 launch: %d\n", ret);
-		dma_free_coherent(tn->dev, TUBENUX_VPU1_FIRMWARE_LEN,
-				  tn->vpu_code, tn->vpu_code_dma);
-		tn->vpu_code = NULL;
-		return ret;
+		goto err_free_code;
 	}
 
-	dev_info(tn->dev, "PiTubeDirect VPU1 started (firmware DMA 0x%08x)\n",
-		 lower_32_bits(tn->vpu_code_dma));
+	dev_info(tn->dev, "PiTubeDirect VPU1 started at ARM address 0x%08x\n",
+		 args[0]);
 	tn->started = true;
 	return 0;
+
+err_free_code:
+	dma_free_coherent(tn->dev, tn->vpu_code_size,
+			  tn->vpu_code, tn->vpu_code_dma);
+	tn->vpu_code = NULL;
+	tn->vpu_code_size = 0;
+	return ret;
 }
 
 static int tubenux_probe(struct platform_device *pdev)
@@ -413,11 +472,7 @@ static int tubenux_probe(struct platform_device *pdev)
 		goto err_fifo;
 	}
 
-	tn->hstat1 = TUBE_HBIT_6 | TUBE_HBIT_5 | TUBE_HBIT_4 |
-		     TUBE_HBIT_3 | TUBE_HBIT_2 | TUBE_HBIT_1 |
-		     TUBE_HBIT_0;
-	tn->hstat1 |= TUBE_HBIT_3 | TUBE_HBIT_2 | TUBE_HBIT_1;
-	tubenux_write_hstat1(tn);
+	tubenux_reset_ula(tn);
 
 	ret = devm_request_irq(dev, tn->irq, tubenux_doorbell_irq, 0,
 			       "tubenux-doorbell1", tn);
@@ -427,20 +482,22 @@ static int tubenux_probe(struct platform_device *pdev)
 		goto err_fifo;
 	}
 
-	ret = tubenux_launch_vpu1(tn);
-	if (ret)
-		goto err_fifo;
-
+	/*
+	 * Register the TTY before launching VPU1. If device registration fails,
+	 * no resident VideoCore loop has been started and the resources can be
+	 * safely released through the normal probe error path.
+	 */
 	tty_dev = tty_port_register_device(&tn->port, tubenux_tty_driver, 0, dev);
 	if (IS_ERR(tty_dev)) {
 		ret = PTR_ERR(tty_dev);
 		dev_err(dev, "failed to register /dev/ttyTUBE0: %d\n", ret);
-		/*
-		 * VPU1 cannot currently be stopped through PiTubeDirect's launch
-		 * interface. Keep the driver resident and fail the device probe
-		 * rather than free code still being executed by the VideoCore.
-		 */
-		return ret;
+		goto err_fifo;
+	}
+
+	ret = tubenux_launch_vpu1(tn);
+	if (ret) {
+		tty_port_unregister_device(&tn->port, tubenux_tty_driver, 0);
+		goto err_fifo;
 	}
 
 	platform_set_drvdata(pdev, tn);
@@ -449,6 +506,7 @@ static int tubenux_probe(struct platform_device *pdev)
 
 err_fifo:
 	kfifo_free(&tn->tx_fifo);
+	tty_port_destroy(&tn->port);
 	return ret;
 }
 
@@ -463,6 +521,8 @@ static struct platform_driver tubenux_platform_driver = {
 	.driver = {
 		.name = "tubenux",
 		.of_match_table = tubenux_of_match,
+		/* VPU1 has no stop command; prevent sysfs unbind from freeing live code. */
+		.suppress_bind_attrs = true,
 	},
 };
 
