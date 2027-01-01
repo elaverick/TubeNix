@@ -34,13 +34,13 @@ The BBC host Tube register window is `&FEE0-&FEE7`; the parasite-side window is 
 
 ## Boot image and recovery
 
-The image contains a minimal Debian arm64 root filesystem and a PL011 serial recovery shell. The Tube getty invokes Debian's normal `/bin/login`; set the initial root password from the serial recovery shell using `passwd`. The serial console remains available if the Tube interface is not connected or the BBC has not selected co-processor 15.
+The kernel starts from `bcm2711_defconfig` but disables the unused graphical display, virtual console, local input, USB, sound, camera/media, Bluetooth, KVM and optional Btrfs/F2FS/NFS filesystems. It keeps only the Pi boot/firmware, SD/MMC+ext4, GENET Ethernet, PL011 serial, TTY, debug and module paths needed by this text-only system. The image contains a minimal Debian arm64 root filesystem and a PL011 serial recovery shell. The Tube getty invokes Debian's normal `/bin/login`; set the initial root password from the serial recovery shell using `passwd`. The serial console remains available if the Tube interface is not connected or the BBC has not selected co-processor 15.
 
 The boot configuration requests the BCM2711 legacy interrupt controller with `enable_gic=0`, matching the PiTubeDirect RPi4 Doorbell 1 FIQ path. The VPU1 firmware remains a separate 612-byte GPL-3.0 firmware component with its attribution and licence; the independently implemented Linux kernel code is GPL-2.0.
 
 ## CI and software validation
 
-GitHub Actions builds the pinned kernel, compiles the device-tree overlay, extracts the VPU1 firmware, builds the external platform module, constructs the Debian arm64 root filesystem, packages a Raspberry Pi 4 SD-card image and publishes the image artifact. CI checks the built-in FIQ exports in `vmlinux` and the presence of the terminal module and firmware in the packaged image.
+GitHub Actions builds the pinned kernel, compiles the device-tree overlay, extracts the VPU1 firmware, builds the external platform module, constructs the Debian arm64 root filesystem, packages a Raspberry Pi 4 SD-card image and publishes the image artifact. CI checks the built-in FIQ exports in `vmlinux`, the required boot/storage/network/serial/TTY config, the absence of the unused subsystems listed above, and the presence of the terminal module and firmware in the packaged image.
 
 A successful cross-build proves that the code compiles and the image packages. It does not prove that the running firmware routes FIQ as expected, that the handler meets BBC bus-cycle timing, or that the physical MOS exchange works.
 

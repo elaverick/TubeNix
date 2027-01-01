@@ -87,13 +87,36 @@ jobs:
           done
           grep -q 'CONFIG_TUBENUX_FIQ=y' build/artifacts/kernel.config
           grep -q 'CONFIG_RASPBERRYPI_FIRMWARE=y' build/artifacts/kernel.config
+          grep -q 'CONFIG_BCM2835_MBOX=y' build/artifacts/kernel.config
           grep -q 'CONFIG_FW_LOADER=y' build/artifacts/kernel.config
           grep -q 'CONFIG_PINCTRL_BCM2835=y' build/artifacts/kernel.config
+          grep -q 'CONFIG_MODULES=y' build/artifacts/kernel.config
+          grep -q 'CONFIG_TTY=y' build/artifacts/kernel.config
+          grep -q 'CONFIG_UNIX98_PTYS=y' build/artifacts/kernel.config
+          grep -q 'CONFIG_SERIAL_AMBA_PL011=y' build/artifacts/kernel.config
+          grep -q 'CONFIG_SERIAL_AMBA_PL011_CONSOLE=y' build/artifacts/kernel.config
+          grep -q 'CONFIG_NET=y' build/artifacts/kernel.config
+          grep -q 'CONFIG_BCMGENET=y' build/artifacts/kernel.config
           grep -q 'CONFIG_MMC=y' build/artifacts/kernel.config
+          grep -q 'CONFIG_MMC_BLOCK=y' build/artifacts/kernel.config
           grep -q 'CONFIG_MMC_SDHCI_IPROC=y' build/artifacts/kernel.config
+          grep -q 'CONFIG_MSDOS_PARTITION=y' build/artifacts/kernel.config
           grep -q 'CONFIG_EXT4_FS=y' build/artifacts/kernel.config
           grep -q 'CONFIG_VFAT_FS=y' build/artifacts/kernel.config
           grep -q 'CONFIG_DEVTMPFS_MOUNT=y' build/artifacts/kernel.config
+          grep -q 'CONFIG_PROC_FS=y' build/artifacts/kernel.config
+          grep -q 'CONFIG_SYSFS=y' build/artifacts/kernel.config
+          grep -q 'CONFIG_TMPFS=y' build/artifacts/kernel.config
+          grep -q 'CONFIG_DEBUG_FS=y' build/artifacts/kernel.config
+          grep -q 'CONFIG_BINFMT_ELF=y' build/artifacts/kernel.config
+          grep -q 'CONFIG_BINFMT_SCRIPT=y' build/artifacts/kernel.config
+          for option in INPUT VT DRM FB USB_SUPPORT SOUND MEDIA_SUPPORT BT \
+                        VIRTUALIZATION KVM BTRFS_FS F2FS_FS NFS_FS BLK_DEV_INITRD; do
+            if grep -q "^CONFIG_${option}=[ym]" build/artifacts/kernel.config; then
+              echo "Unused kernel subsystem remains enabled: CONFIG_${option}" >&2
+              exit 1
+            fi
+          done
           grep -q '^# CONFIG_MODVERSIONS is not set' build/artifacts/kernel.config
 
       - name: Check out Raspberry Pi boot firmware

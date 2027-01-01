@@ -51,7 +51,7 @@ The VPU firmware is GPL-3.0 and is distributed as a separate firmware blob with 
 
 ## Build and CI
 
-GitHub Actions is the authoritative cross-build environment. It builds the pinned Raspberry Pi Linux commit `7c387778acd35e69b71d020d996cd8ddd3c8cdf6`, the built-in FIQ component, VPU launcher module, device-tree files and minimal Debian arm64 SD-card image. The workflow checks the built-in FIQ exports in `vmlinux`, verifies the module and publishes the flashable image artifact.
+GitHub Actions is the authoritative cross-build environment. It builds the pinned Raspberry Pi Linux commit `7c387778acd35e69b71d020d996cd8ddd3c8cdf6` with the text-terminal kernel configuration (no display, local input, USB or multimedia stack), the built-in FIQ component, VPU launcher module, device-tree files and minimal Debian arm64 SD-card image. The workflow checks the built-in FIQ exports in `vmlinux`, verifies the module and publishes the flashable image artifact.
 
 For a local build on an Ubuntu/Debian x86-64 host, install the AArch64 GNU toolchain and kernel build dependencies, then run:
 
