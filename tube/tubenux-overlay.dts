@@ -15,12 +15,6 @@
 		__overlay__ {
 			tubenux: tubenux@7e00b844 {
 				compatible = "tubenux,rpi4-pitube";
-				reg = <0x7e00b844 0x4>,
-				      <0x7e20c014 0x4>,
-				      <0x7e0000a0 0x20>;
-				reg-names = "doorbell",
-					    "doorbell-data",
-					    "tube-registers";
 				interrupts = <0 35 4>;
 				status = "okay";
 			};
