@@ -94,6 +94,8 @@ export TERM=dumb
 export PS1='tubenux:\w# '
 EOF
 
+sudo install -D -m 0644 rootfs/bash_profile "$ROOTFS/root/.bash_profile"
+
 # Remove build-only QEMU and apt caches from the target filesystem.
 sudo rm -f "$ROOTFS/usr/bin/qemu-aarch64-static"
 sudo rm -f "$ROOTFS/usr/sbin/policy-rc.d"
