@@ -46,7 +46,7 @@ A successful cross-build proves that the code compiles and the image packages. I
 
 ## Remaining hardware validation
 
-The following require a real Raspberry Pi 4, the compatible Tube interface and a BBC Micro:
+The detailed bring-up procedure and pass criteria are in [HARDWARE_VALIDATION.md](HARDWARE_VALIDATION.md). The following require a real Raspberry Pi 4, the compatible Tube interface and a BBC Micro:
 
 1. Confirm the live device tree and interrupt configuration select the intended BCM2711 legacy controller and deliver Doorbell 1 to the Core 0 ARM64 FIQ vector.
 2. Measure worst-case FIQ latency under sustained Tube traffic and heavy Linux CPU, memory and I/O load. Compare the reported `fiq_max_cycles` with `counter_frequency_hz` and the BBC Tube timing budget.

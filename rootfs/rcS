@@ -7,5 +7,6 @@ if [ -x /sbin/modprobe ]; then
     /sbin/modprobe tubenux || echo "TubeNix: failed to load tubenux" >/dev/console
 fi
 
-# Keep the serial console available; Tube login remains disabled during FIQ bring-up.
+# The Tube getty is started by init, but its open blocks until the FIQ/MOS
+# startup handshake activates the selected co-processor session.
 exit 0

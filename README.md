@@ -28,7 +28,7 @@ This is an implementation milestone, not a claim of proven hardware operation. T
 
 The initial terminal scope is plain text. It does not require X11, Wayland, a framebuffer desktop or full ANSI terminal emulation.
 
-See [the proposed architecture](docs/PROPOSED_ARCHITECTURE.md) and [Tube protocol notes](tube/PROTOCOL.md).
+See [the architecture and implementation status](docs/PROPOSED_ARCHITECTURE.md), [Tube protocol notes](tube/PROTOCOL.md) and the [Pi 4/BBC hardware validation checklist](docs/HARDWARE_VALIDATION.md).
 
 ## Hardware and safety
 
@@ -73,4 +73,4 @@ The following cannot be established by CI alone:
 - Exercise keyboard input, screen output, Bash line editing, Ctrl-C, Escape, reset, deselection/reselection and sustained traffic under Linux load.
 - Confirm no lost or overwritten bytes and no interaction with other Linux/firmware interrupt users.
 
-Until these tests pass on the target hardware, TubeNix should be treated as an experimental software implementation rather than a validated BBC terminal system.
+Until the tests in [the hardware validation checklist](docs/HARDWARE_VALIDATION.md) pass on the target hardware, TubeNix should be treated as an experimental software implementation rather than a validated BBC terminal system.

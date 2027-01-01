@@ -9,8 +9,8 @@ on:
 permissions:
   contents: read
 
-# Keep each pushed commit's build independent. A slow or stuck older build
-# must not prevent validation of the current main revision.
+# Keep one active build per branch. A newer push supersedes obsolete source
+# and makes the current revision the one that receives CI resources.
 concurrency:
   group: tubenux-build-${{ github.ref }}
   cancel-in-progress: true
