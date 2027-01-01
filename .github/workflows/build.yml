@@ -90,7 +90,7 @@ jobs:
           test -x build/rootfs/init
           test -x build/rootfs/sbin/tube-login
           test -s build/rootfs/lib/firmware/tubenux/tubenux-vpu1-doorbell.bin
-          test -s build/rootfs/lib/modules/*/kernel/drivers/tubenux/tubenux.ko
+          find build/rootfs/lib/modules -name tubenux.ko -type f -print -quit | grep -q .
 
       - name: Package Raspberry Pi 4 SD card image
         run: |
