@@ -88,6 +88,7 @@ jobs:
             boot/start4.elf
             boot/fixup4.dat
             boot/LICENCE.broadcom
+            boot/overlays/disable-bt.dtbo
           sparse-checkout-cone-mode: false
 
       - name: Stage Raspberry Pi boot firmware
@@ -96,6 +97,8 @@ jobs:
           cp firmware-src/boot/start4.elf build/boot-src/
           cp firmware-src/boot/fixup4.dat build/boot-src/
           cp firmware-src/boot/LICENCE.broadcom build/boot-src/
+          mkdir -p build/boot-src/overlays
+          cp firmware-src/boot/overlays/disable-bt.dtbo build/boot-src/overlays/
 
       - name: Build minimal Debian arm64 root filesystem
         run: |
