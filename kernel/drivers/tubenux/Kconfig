@@ -1,7 +1,8 @@
 config TUBENUX
-	tristate "TubeNix PiTubeDirect terminal"
-	depends on ARM64 && RASPBERRYPI_FIRMWARE && TTY
+	tristate "TubeNix PiTubeDirect FIQ feasibility probe"
+	depends on ARM64 && RASPBERRYPI_FIRMWARE
 	help
-	  Enable the TubeNix Linux terminal over a PiTubeDirect interface on
-	  Raspberry Pi 4. The driver launches the PiTubeDirect VPU1 bus
-	  sampler and exposes the BBC keyboard/display stream as /dev/ttyTUBE0.
+	  Launch the PiTubeDirect VPU1 Tube bus sampler on Raspberry Pi 4
+	  and drain its Doorbell 1 notifications through the built-in
+	  ARM64 FIQ capture interface. This is a transport feasibility
+	  probe; it does not yet provide a Tube ULA, MOS services or a TTY.
