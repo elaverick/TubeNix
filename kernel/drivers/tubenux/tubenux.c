@@ -101,7 +101,7 @@ static int tubenux_wait_for_rx(struct tubenux *tn, unsigned int reg,
 		ret = wait_event_interruptible_timeout(
 			*tubenux_fiq_waitqueue(),
 			!tubenux_session_valid(tn, generation) ||
-			(tubenux_fiq_status(reg) & 0x80),
+			tubenux_fiq_rx_ready(reg),
 			1);
 		if (ret < 0)
 			return ret;

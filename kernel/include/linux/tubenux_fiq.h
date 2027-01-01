@@ -29,6 +29,7 @@ void tubenux_fiq_get_stats(struct tubenux_fiq_stats *stats);
 
 /* Parasite-side accessors. These are process-context interfaces. */
 u8 tubenux_fiq_status(unsigned int reg);
+bool tubenux_fiq_rx_ready(unsigned int reg);
 bool tubenux_fiq_read_byte(unsigned int reg, u8 *value);
 int tubenux_fiq_write_byte(unsigned int reg, u8 value);
 bool tubenux_fiq_is_selected(void);

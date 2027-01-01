@@ -526,6 +526,345 @@ static void __exception_irq_entry tubenux_root_fiq_handler(struct pt_regs *regs)
 	tubenux_fiq_record_duration(start);
 }
 
+
+/*
+ * The Tube sampler is routed through the BCM2711 Core 0 FIQ bank.
+ * Process-context transactions which update multi-field Tube state are
+ * synchronously dispatched to Core 0 and run with its FIQ masked. The root
+ * FIQ handler itself does not invoke Linux scheduling or wakeup primitives.
+ */
+bool tubenux_fiq_is_selected(void)
+{
+	return READ_ONCE(tubenux_fiq.selected_coprocessor) ==
+	       TUBENUX_NATIVE_ARM_ID;
+}
+EXPORT_SYMBOL_GPL(tubenux_fiq_is_selected);
+
+bool tubenux_fiq_is_ready(void)
+{
+	return tubenux_fiq_is_selected() &&
+	       READ_ONCE(tubenux_fiq.reset_seen) &&
+	       !READ_ONCE(tubenux_fiq.reset_active);
+}
+EXPORT_SYMBOL_GPL(tubenux_fiq_is_ready);
+
+bool tubenux_fiq_is_reset_active(void)
+{
+	return READ_ONCE(tubenux_fiq.reset_active);
+}
+EXPORT_SYMBOL_GPL(tubenux_fiq_is_reset_active);
+
+u32 tubenux_fiq_reset_generation(void)
+{
+	return READ_ONCE(tubenux_fiq.reset_generation);
+}
+EXPORT_SYMBOL_GPL(tubenux_fiq_reset_generation);
+
+u32 tubenux_fiq_tx_pending(unsigned int reg)
+{
+	u32 head, tail;
+
+	if (reg < 1 || reg > 4)
+		return 0;
+	head = smp_load_acquire(&tubenux_fiq.tx_head[reg - 1]);
+	tail = smp_load_acquire(&tubenux_fiq.tx_tail[reg - 1]);
+	return head - tail;
+}
+EXPORT_SYMBOL_GPL(tubenux_fiq_tx_pending);
+
+u8 tubenux_fiq_status(unsigned int reg)
+{
+	u8 status;
+	u32 pending;
+
+	if (reg < 1 || reg > 4)
+		return 0;
+
+	status = tubenux_get_pstat(reg);
+	pending = tubenux_fiq_tx_pending(reg);
+	if (pending < tubenux_tx_depth(reg))
+		status |= 0x40;
+	else
+		status &= ~0x40;
+
+	if (reg == 1)
+		status |= TUBENUX_WORD_TO_BYTE(tubenux_hstat(1)) & 0x3f;
+	return status;
+}
+EXPORT_SYMBOL_GPL(tubenux_fiq_status);
+
+bool tubenux_fiq_rx_ready(unsigned int reg)
+{
+	if (reg < 1 || reg > 4)
+		return false;
+	if (reg == 3)
+		return READ_ONCE(tubenux_fiq.rx_r3_ready);
+	return !!(tubenux_get_pstat(reg) & 0x80);
+}
+EXPORT_SYMBOL_GPL(tubenux_fiq_rx_ready);
+
+static bool tubenux_fiq_read_byte_core0(unsigned int reg, u8 *value)
+{
+	struct tubenux_fiq_state *state = &tubenux_fiq;
+	unsigned long flags;
+	u8 status;
+	bool available = true;
+
+	flags = local_daif_save();
+	status = tubenux_get_pstat(reg);
+	if (reg == 3 ? !state->rx_r3_ready : !(status & 0x80)) {
+		available = false;
+		goto out_restore;
+	}
+
+	switch (reg) {
+	case 1:
+		*value = READ_ONCE(state->rx_r1);
+		tubenux_set_pstat(1, status & ~0x80);
+		tubenux_set_hstat(1, tubenux_hstat(1) | TUBENUX_HBIT_6);
+		if (!(tubenux_get_pstat(4) & 0x80))
+			state->tube_irq &= ~TUBENUX_IRQ_BIT;
+		break;
+	case 2:
+		*value = READ_ONCE(state->rx_r2);
+		tubenux_set_pstat(2, status & ~0x80);
+		tubenux_set_hstat(2, tubenux_hstat(2) | TUBENUX_HBIT_6);
+		break;
+	case 3:
+		*value = READ_ONCE(state->rx_r3[0]);
+		if (state->rx_r3_count) {
+			state->rx_r3[0] = READ_ONCE(state->rx_r3[1]);
+			state->rx_r3_count--;
+		}
+		tubenux_update_r3_rx_status(false);
+		tubenux_update_r3_nmi();
+		break;
+	case 4:
+		*value = READ_ONCE(state->rx_r4);
+		tubenux_set_pstat(4, status & ~0x80);
+		tubenux_set_hstat(4, tubenux_hstat(4) | TUBENUX_HBIT_6);
+		if (!(tubenux_get_pstat(1) & 0x80))
+			state->tube_irq &= ~TUBENUX_IRQ_BIT;
+		break;
+	default:
+		available = false;
+		break;
+	}
+
+out_restore:
+	local_daif_restore(flags);
+	return available;
+}
+
+struct tubenux_fiq_read_request {
+	unsigned int reg;
+	u8 value;
+	bool available;
+};
+
+static void tubenux_fiq_read_on_core0(void *data)
+{
+	struct tubenux_fiq_read_request *request = data;
+
+	request->available = tubenux_fiq_read_byte_core0(request->reg,
+							 &request->value);
+}
+
+bool tubenux_fiq_read_byte(unsigned int reg, u8 *value)
+{
+	struct tubenux_fiq_read_request request = { .reg = reg };
+	int cpu, ret;
+
+	if (!value || reg < 1 || reg > 4)
+		return false;
+
+	cpu = get_cpu();
+	if (cpu == 0) {
+		request.available = tubenux_fiq_read_byte_core0(reg,
+								&request.value);
+		put_cpu();
+	} else {
+		put_cpu();
+		ret = smp_call_function_single(0, tubenux_fiq_read_on_core0,
+					       &request, 1);
+		if (ret)
+			return false;
+	}
+
+	if (request.available)
+		*value = request.value;
+	return request.available;
+}
+EXPORT_SYMBOL_GPL(tubenux_fiq_read_byte);
+
+static int tubenux_fiq_write_byte_core0(unsigned int reg, u8 value)
+{
+	struct tubenux_fiq_state *state = &tubenux_fiq;
+	u32 head, tail, used, depth, hstat;
+	unsigned long flags;
+	int ret = 0;
+
+	if (!state->tube_regs)
+		return -ENODEV;
+
+	flags = local_daif_save();
+	depth = tubenux_tx_depth(reg);
+	head = READ_ONCE(state->tx_head[reg - 1]);
+	tail = smp_load_acquire(&state->tx_tail[reg - 1]);
+	used = head - tail;
+	if (used >= depth) {
+		ret = -EAGAIN;
+		goto out_restore;
+	}
+
+	WRITE_ONCE(state->tx_fifo[reg - 1][head & TUBENUX_FIFO_MASK], value);
+	if (used == 0)
+		writel_relaxed(TUBENUX_BYTE_TO_WORD(value),
+			       state->tube_regs + (2 * reg - 1) * sizeof(u32));
+	smp_store_release(&state->tx_head[reg - 1], head + 1);
+
+	hstat = tubenux_hstat(reg);
+	if (reg == 3) {
+		if (used + 1 >= depth)
+			hstat |= TUBENUX_HBIT_7;
+		else
+			hstat &= ~TUBENUX_HBIT_7;
+		tubenux_set_hstat(reg, hstat);
+		state->r3_tx_drained = false;
+		tubenux_update_r3_nmi();
+	} else {
+		tubenux_set_hstat(reg, hstat | TUBENUX_HBIT_7);
+	}
+
+out_restore:
+	local_daif_restore(flags);
+	return ret;
+}
+
+struct tubenux_fiq_write_request {
+	unsigned int reg;
+	u8 value;
+	int result;
+};
+
+static void tubenux_fiq_write_on_core0(void *data)
+{
+	struct tubenux_fiq_write_request *request = data;
+
+	request->result = tubenux_fiq_write_byte_core0(request->reg,
+							request->value);
+}
+
+int tubenux_fiq_write_byte(unsigned int reg, u8 value)
+{
+	struct tubenux_fiq_state *state = &tubenux_fiq;
+	struct tubenux_fiq_write_request request = {
+		.reg = reg,
+		.value = value,
+		.result = -ENODEV,
+	};
+	int cpu, ret;
+
+	if (reg < 1 || reg > 4)
+		return -EINVAL;
+	if (!state->tube_regs)
+		return -ENODEV;
+
+	mutex_lock(&state->tx_lock[reg - 1]);
+	cpu = get_cpu();
+	if (cpu == 0) {
+		request.result = tubenux_fiq_write_byte_core0(reg, value);
+		put_cpu();
+	} else {
+		put_cpu();
+		ret = smp_call_function_single(0, tubenux_fiq_write_on_core0,
+					       &request, 1);
+		if (ret)
+			request.result = ret;
+	}
+	mutex_unlock(&state->tx_lock[reg - 1]);
+	return request.result;
+}
+EXPORT_SYMBOL_GPL(tubenux_fiq_write_byte);
+
+static void tubenux_fiq_start_on_core0(void *unused)
+{
+	unsigned long flags;
+
+	(void)unused;
+	flags = local_daif_save();
+	writel_relaxed(TUBENUX_DOORBELL1_BIT,
+		       tubenux_fiq.irq_controller + TUBENUX_IRQ0_CLR_EN_0);
+	writel_relaxed(TUBENUX_DOORBELL1_BIT,
+		       tubenux_fiq.irq_controller + TUBENUX_FIQ0_SET_EN_2);
+	dsb(sy);
+	WRITE_ONCE(tubenux_fiq.enabled, true);
+	local_daif_restore(flags);
+}
+
+int tubenux_fiq_start(void)
+{
+	int cpu, ret = 0;
+
+	if (!READ_ONCE(tubenux_fiq.handler_ready) ||
+	    !tubenux_fiq.irq_controller)
+		return -ENODEV;
+	if (READ_ONCE(tubenux_fiq.enabled))
+		return 0;
+
+	cpu = get_cpu();
+	if (cpu == 0) {
+		tubenux_fiq_start_on_core0(NULL);
+		put_cpu();
+	} else {
+		put_cpu();
+		ret = smp_call_function_single(0, tubenux_fiq_start_on_core0,
+					       NULL, 1);
+	}
+	if (!ret)
+		pr_info("tubenux-fiq: Doorbell 1 enabled on Core 0 FIQ bank\n");
+	return ret;
+}
+EXPORT_SYMBOL_GPL(tubenux_fiq_start);
+
+static void tubenux_fiq_stop_on_core0(void *unused)
+{
+	unsigned long flags;
+
+	(void)unused;
+	flags = local_daif_save();
+	writel_relaxed(TUBENUX_DOORBELL1_BIT,
+		       tubenux_fiq.irq_controller + TUBENUX_FIQ0_CLR_EN_2);
+	dsb(sy);
+	WRITE_ONCE(tubenux_fiq.enabled, false);
+	local_daif_restore(flags);
+}
+
+void tubenux_fiq_stop(void)
+{
+	int cpu;
+
+	if (!tubenux_fiq.irq_controller || !READ_ONCE(tubenux_fiq.enabled))
+		return;
+
+	cpu = get_cpu();
+	if (cpu == 0) {
+		tubenux_fiq_stop_on_core0(NULL);
+		put_cpu();
+	} else {
+		put_cpu();
+		(void)smp_call_function_single(0, tubenux_fiq_stop_on_core0,
+					       NULL, 1);
+	}
+}
+EXPORT_SYMBOL_GPL(tubenux_fiq_stop);
+
+wait_queue_head_t *tubenux_fiq_waitqueue(void)
+{
+	return &tubenux_fiq.waitq;
+}
+EXPORT_SYMBOL_GPL(tubenux_fiq_waitqueue);
+
 void tubenux_fiq_get_stats(struct tubenux_fiq_stats *stats)
 {
 	if (!stats)
