@@ -39,7 +39,7 @@ jobs:
           sudo update-binfmts --enable qemu-aarch64
           aarch64-linux-gnu-gcc --version
           dtc --version
-          for script in scripts/build-rootfs.sh scripts/package-sdcard.sh; do
+          for script in scripts/build-rootfs.sh scripts/package-sdcard.sh scripts/prepare-kernel.sh; do
             bash -n "$script"
           done
           for script in rootfs/init rootfs/rcS rootfs/tube-login rootfs/serial-login rootfs/bash_profile; do
@@ -70,6 +70,7 @@ jobs:
           test -s build/artifacts/tubenux.dtbo
           modinfo build/artifacts/tubenux.ko
           file build/artifacts/Image build/artifacts/tubenux.ko
+          grep -q 'CONFIG_TUBENUX_FIQ=y' build/artifacts/kernel.config
           grep -q 'CONFIG_RASPBERRYPI_FIRMWARE=y' build/artifacts/kernel.config
           grep -q 'CONFIG_FW_LOADER=y' build/artifacts/kernel.config
           grep -q 'CONFIG_PINCTRL_BCM2835=y' build/artifacts/kernel.config
