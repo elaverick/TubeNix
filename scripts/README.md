@@ -1,6 +1,6 @@
 # Build and packaging scripts
 
-The GitHub Actions workflow is the authoritative reproducible build. It compiles the Raspberry Pi kernel image and device tree, prepares the module build tree, builds the TubeNix external module, creates the minimal Debian arm64 root filesystem, and packages a Raspberry Pi 4 SD-card image.
+The GitHub Actions workflow is the authoritative reproducible build. It compiles the Raspberry Pi kernel image and device tree, prepares the module build tree, builds the TubeNix external MOS-to-TTY bridge module, creates the minimal Debian arm64 root filesystem, and packages a Raspberry Pi 4 SD-card image.
 
 ## Kernel and Tube module
 

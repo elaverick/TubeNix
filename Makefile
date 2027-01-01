@@ -18,11 +18,11 @@ help:
 	@echo "TubeNix build targets:"
 	@echo "  deps           - show host build dependencies"
 	@echo "  source         - fetch the pinned Raspberry Pi Linux source tree"
-	@echo "  prepare-kernel - integrate TubeNix's built-in ARM64 FIQ probe"
+	@echo "  prepare-kernel - integrate TubeNix's built-in ARM64 Tube ULA and FIQ handler"
 	@echo "  config         - configure the Raspberry Pi 4 AArch64 kernel"
 	@echo "  kernel         - build the kernel image, device trees and module headers"
-	@echo "  module         - build the TubeNix PiTubeDirect FIQ probe launcher"
-	@echo "  modules        - install the TubeNix FIQ probe module into build/modules"
+	@echo "  module         - build the TubeNix Native ARM MOS-to-TTY bridge"
+	@echo "  modules        - install the TubeNix terminal bridge into build/modules"
 	@echo "  clean          - remove generated build and source directories"
 
 deps:

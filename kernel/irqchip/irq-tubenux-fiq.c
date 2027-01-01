@@ -21,7 +21,6 @@
 #include <linux/io.h>
 #include <linux/kernel.h>
 #include <linux/seq_file.h>
-#include <linux/uaccess.h>
 #include <linux/wait.h>
 
 #include <asm/barrier.h>
@@ -45,16 +44,12 @@
 #define TUBENUX_TUBE_REGS		0xfe0000a0
 #define TUBENUX_TUBE_REGS_SIZE		(8 * sizeof(u32))
 
-#define TUBENUX_RING_ORDER		8
-#define TUBENUX_RING_SIZE		(1U << TUBENUX_RING_ORDER)
-#define TUBENUX_RING_MASK		(TUBENUX_RING_SIZE - 1)
 #define TUBENUX_FIFO_ORDER		5
 #define TUBENUX_FIFO_SIZE		(1U << TUBENUX_FIFO_ORDER)
 #define TUBENUX_FIFO_MASK		(TUBENUX_FIFO_SIZE - 1)
 #define TUBENUX_R1_FIFO_DEPTH		24
 #define TUBENUX_R3_FIFO_DEPTH		2
 
-#define TUBENUX_HBIT(n)			BIT((n) < 4 ? 8 + (n) : 18 + (n))
 #define TUBENUX_HBIT_0			BIT(8)
 #define TUBENUX_HBIT_1			BIT(9)
 #define TUBENUX_HBIT_2			BIT(10)
@@ -98,6 +93,7 @@ struct tubenux_fiq_state {
 	u8 rx_r3[2];
 	u8 rx_r4;
 	u8 rx_r3_count;
+	bool rx_r3_ready;
 	u8 rx_status[4];
 
 	/* Control/status state which is not represented in the MMIO window. */
@@ -147,6 +143,7 @@ static void tubenux_reset_ula(void)
 	state->rx_r3[1] = 0;
 	state->rx_r4 = 0;
 	state->rx_r3_count = 0;
+	state->rx_r3_ready = false;
 	state->copro_command = 0;
 	state->tube_irq &= ~(TUBENUX_RESET_BIT | TUBENUX_NMI_BIT |
 			     TUBENUX_IRQ_BIT);
@@ -236,7 +233,7 @@ static void tubenux_host_read(unsigned int reg)
 	if (tail != head) {
 		next = tail + 1;
 		smp_store_release(&state->tx_tail[2], next);
-		tubenux_set_pstat(3, tubenux_get_pstat(3) | 0xc0);
+		tubenux_set_pstat(3, tubenux_get_pstat(3) | 0x40);
 		if (next != head) {
 			writel_relaxed(
 				TUBENUX_BYTE_TO_WORD(
@@ -286,6 +283,7 @@ static void tubenux_host_write(unsigned int reg, u8 value)
 		if (state->rx_r3_count < capacity) {
 			state->rx_r3[state->rx_r3_count++] = value;
 			if (state->rx_r3_count >= capacity) {
+				state->rx_r3_ready = true;
 				tubenux_set_pstat(3,
 						  tubenux_get_pstat(3) | 0x80);
 				tubenux_set_hstat(3,
@@ -321,6 +319,7 @@ static void tubenux_host_control_write(u8 value)
 	u32 hstat = tubenux_hstat(1);
 	u32 mask = TUBENUX_BYTE_TO_WORD(value & 0x3f);
 	bool nmi_before, nmi_after;
+	u32 r3_capacity;
 
 	if (!(state->tube_irq & TUBENUX_ENABLE_BIT))
 		return;
@@ -339,17 +338,27 @@ static void tubenux_host_control_write(u8 value)
 	}
 	tubenux_set_hstat(1, hstat);
 
+	/*
+	 * R3's host-to-parasite queue becomes readable when the configured
+	 * one- or two-byte receive capacity is satisfied. Keep this separate
+	 * from the parasite-to-host transmit-credit bit (PSTAT3.6).
+	 */
+	r3_capacity = (hstat & TUBENUX_HBIT_4) ? 2 : 1;
+	state->rx_r3_ready = state->rx_r3_count >= r3_capacity;
+	if (state->rx_r3_ready) {
+		tubenux_set_pstat(3, tubenux_get_pstat(3) | 0x80);
+		tubenux_set_hstat(3,
+				  tubenux_hstat(3) & ~TUBENUX_HBIT_6);
+	} else {
+		tubenux_set_pstat(3, tubenux_get_pstat(3) & ~0x80);
+		tubenux_set_hstat(3,
+				  tubenux_hstat(3) | TUBENUX_HBIT_6);
+	}
+
 	if (hstat & TUBENUX_HBIT_5)
 		state->tube_irq |= TUBENUX_RESET_BIT;
 	else
 		state->tube_irq &= ~TUBENUX_RESET_BIT;
-
-	nmi_after = (hstat & TUBENUX_HBIT_4) ?
-		(state->rx_r3_count > 1) : (state->rx_r3_count > 0);
-	if (nmi_after)
-		tubenux_set_pstat(3, tubenux_get_pstat(3) | 0x80);
-	else
-		tubenux_set_pstat(3, tubenux_get_pstat(3) & 0x7f);
 
 	if (!(nmi_before && (hstat & TUBENUX_HBIT_3)) &&
 	    nmi_after && (hstat & TUBENUX_HBIT_3))
@@ -560,16 +569,21 @@ bool tubenux_fiq_read_byte(unsigned int reg, u8 *value)
 		tubenux_set_hstat(2, tubenux_hstat(2) | TUBENUX_HBIT_6);
 		break;
 	case 3:
+		if (!state->rx_r3_ready) {
+			available = false;
+			break;
+		}
 		*value = READ_ONCE(state->rx_r3[0]);
 		if (state->rx_r3_count) {
 			state->rx_r3[0] = READ_ONCE(state->rx_r3[1]);
 			state->rx_r3_count--;
 		}
-		tubenux_set_hstat(3, tubenux_hstat(3) | TUBENUX_HBIT_6);
 		if (!state->rx_r3_count) {
-			tubenux_set_pstat(3, status & ~0x80);
+			state->rx_r3_ready = false;
+			tubenux_set_pstat(3, tubenux_get_pstat(3) & ~0x80);
 			state->tube_irq &= ~TUBENUX_NMI_BIT;
 		}
+		tubenux_set_hstat(3, tubenux_hstat(3) | TUBENUX_HBIT_6);
 		break;
 	case 4:
 		*value = READ_ONCE(state->rx_r4);
