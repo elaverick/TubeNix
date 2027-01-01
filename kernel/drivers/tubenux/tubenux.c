@@ -71,7 +71,7 @@ static int tubenux_wait_for_tx(struct tubenux *tn, unsigned int reg,
 	int ret;
 
 	while (tubenux_session_valid(tn, generation)) {
-		ret = tubenux_fiq_write_byte(reg, value);
+		ret = tubenux_fiq_write_byte(reg, value, generation);
 		if (!ret)
 			return 0;
 		if (ret != -EAGAIN)
@@ -95,7 +95,7 @@ static int tubenux_wait_for_rx(struct tubenux *tn, unsigned int reg,
 	int ret;
 
 	while (tubenux_session_valid(tn, generation)) {
-		if (tubenux_fiq_read_byte(reg, value))
+		if (tubenux_fiq_read_byte(reg, value, generation))
 			return 0;
 
 		ret = wait_event_interruptible_timeout(
@@ -345,7 +345,8 @@ static ssize_t tubenux_tty_write(struct tty_struct *tty, const u8 *buf,
 		if (!tubenux_tty_session_valid(tn))
 			return written ? written : -EIO;
 
-		ret = tubenux_fiq_write_byte(1, buf[written]);
+		ret = tubenux_fiq_write_byte(1, buf[written],
+					    READ_ONCE(tn->session_generation));
 		if (!ret) {
 			written++;
 			continue;

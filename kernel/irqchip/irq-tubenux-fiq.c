@@ -603,7 +603,8 @@ bool tubenux_fiq_rx_ready(unsigned int reg)
 }
 EXPORT_SYMBOL_GPL(tubenux_fiq_rx_ready);
 
-static bool tubenux_fiq_read_byte_core0(unsigned int reg, u8 *value)
+static bool tubenux_fiq_read_byte_core0(unsigned int reg, u8 *value,
+					       u32 generation)
 {
 	struct tubenux_fiq_state *state = &tubenux_fiq;
 	unsigned long flags;
@@ -611,6 +612,12 @@ static bool tubenux_fiq_read_byte_core0(unsigned int reg, u8 *value)
 	bool available = true;
 
 	flags = local_daif_save();
+	if (READ_ONCE(state->reset_generation) != generation ||
+	    READ_ONCE(state->reset_active) || !READ_ONCE(state->reset_seen) ||
+	    READ_ONCE(state->selected_coprocessor) != TUBENUX_NATIVE_ARM_ID) {
+		available = false;
+		goto out_restore;
+	}
 	status = tubenux_get_pstat(reg);
 	if (reg == 3 ? !state->rx_r3_ready : !(status & 0x80)) {
 		available = false;
@@ -658,6 +665,7 @@ out_restore:
 
 struct tubenux_fiq_read_request {
 	unsigned int reg;
+	u32 generation;
 	u8 value;
 	bool available;
 };
@@ -667,12 +675,16 @@ static void tubenux_fiq_read_on_core0(void *data)
 	struct tubenux_fiq_read_request *request = data;
 
 	request->available = tubenux_fiq_read_byte_core0(request->reg,
-							 &request->value);
+							 &request->value,
+							 request->generation);
 }
 
-bool tubenux_fiq_read_byte(unsigned int reg, u8 *value)
+bool tubenux_fiq_read_byte(unsigned int reg, u8 *value, u32 generation)
 {
-	struct tubenux_fiq_read_request request = { .reg = reg };
+	struct tubenux_fiq_read_request request = {
+		.reg = reg,
+		.generation = generation,
+	};
 	int cpu, ret;
 
 	if (!value || reg < 1 || reg > 4)
@@ -681,7 +693,8 @@ bool tubenux_fiq_read_byte(unsigned int reg, u8 *value)
 	cpu = get_cpu();
 	if (cpu == 0) {
 		request.available = tubenux_fiq_read_byte_core0(reg,
-								&request.value);
+								&request.value,
+								generation);
 		put_cpu();
 	} else {
 		put_cpu();
@@ -697,7 +710,8 @@ bool tubenux_fiq_read_byte(unsigned int reg, u8 *value)
 }
 EXPORT_SYMBOL_GPL(tubenux_fiq_read_byte);
 
-static int tubenux_fiq_write_byte_core0(unsigned int reg, u8 value)
+static int tubenux_fiq_write_byte_core0(unsigned int reg, u8 value,
+					u32 generation)
 {
 	struct tubenux_fiq_state *state = &tubenux_fiq;
 	u32 head, tail, used, depth, hstat;
@@ -708,6 +722,12 @@ static int tubenux_fiq_write_byte_core0(unsigned int reg, u8 value)
 		return -ENODEV;
 
 	flags = local_daif_save();
+	if (READ_ONCE(state->reset_generation) != generation ||
+	    READ_ONCE(state->reset_active) || !READ_ONCE(state->reset_seen) ||
+	    READ_ONCE(state->selected_coprocessor) != TUBENUX_NATIVE_ARM_ID) {
+		ret = -ECANCELED;
+		goto out_restore;
+	}
 	depth = tubenux_tx_depth(reg);
 	head = READ_ONCE(state->tx_head[reg - 1]);
 	tail = smp_load_acquire(&state->tx_tail[reg - 1]);
@@ -743,6 +763,7 @@ out_restore:
 
 struct tubenux_fiq_write_request {
 	unsigned int reg;
+	u32 generation;
 	u8 value;
 	int result;
 };
@@ -752,14 +773,16 @@ static void tubenux_fiq_write_on_core0(void *data)
 	struct tubenux_fiq_write_request *request = data;
 
 	request->result = tubenux_fiq_write_byte_core0(request->reg,
-							request->value);
+							request->value,
+							request->generation);
 }
 
-int tubenux_fiq_write_byte(unsigned int reg, u8 value)
+int tubenux_fiq_write_byte(unsigned int reg, u8 value, u32 generation)
 {
 	struct tubenux_fiq_state *state = &tubenux_fiq;
 	struct tubenux_fiq_write_request request = {
 		.reg = reg,
+		.generation = generation,
 		.value = value,
 		.result = -ENODEV,
 	};
@@ -773,7 +796,7 @@ int tubenux_fiq_write_byte(unsigned int reg, u8 value)
 	mutex_lock(&state->tx_lock[reg - 1]);
 	cpu = get_cpu();
 	if (cpu == 0) {
-		request.result = tubenux_fiq_write_byte_core0(reg, value);
+		request.result = tubenux_fiq_write_byte_core0(reg, value, generation);
 		put_cpu();
 	} else {
 		put_cpu();

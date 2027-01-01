@@ -60,10 +60,10 @@ jobs:
           python3 scripts/extract-vpu-firmware.py
           test "$(stat -c '%s' build/firmware/tubenux/tubenux-vpu1-doorbell.bin)" -eq 612
 
-      - name: Build Raspberry Pi kernel, modules and TubeNix FIQ probe
-        run: make modules KERNEL_VERSION=rpi-6.12.y JOBS="$(nproc)"
+      - name: Build pinned Raspberry Pi kernel, Tube ULA/FIQ and terminal module
+        run: make modules JOBS="$(nproc)"
 
-      - name: Verify kernel FIQ probe and module configuration
+      - name: Verify Tube ULA, FIQ exports and terminal module
         run: |
           test -s build/artifacts/Image
           test -s build/artifacts/bcm2711-rpi-4-b.dtb
