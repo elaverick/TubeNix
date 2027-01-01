@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: GPL-2.0
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+
+ /*
+  * PiTubeDirect's VideoCore VPU1 firmware raises ARM Doorbell 1.
+  * On BCM2711 this is GIC SPI 35. Doorbell 0 (SPI 34) remains owned
+  * by the normal Raspberry Pi VCHIQ driver.
+  */
+ / {
+	compatible = "brcm,bcm2711";
+
+	fragment@0 {
+		target-path = "/soc";
+		__overlay__ {
+			tubenux: tubenux@7e00b844 {
+				compatible = "tubenux,rpi4-pitube";
+				reg = <0x7e00b844 0x4>,
+				      <0x7e20c014 0x4>,
+				      <0x7e0000a0 0x20>;
+				reg-names = "doorbell",
+					    "doorbell-data",
+					    "tube-registers";
+				interrupts = <GIC_SPI 35 IRQ_TYPE_LEVEL_HIGH>;
+				status = "okay";
+			};
+		};
+	};
+};
