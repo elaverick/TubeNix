@@ -27,8 +27,12 @@ test -x "$ROOTFS/init" || {
   echo "Root filesystem has no executable /init" >&2
   exit 1
 }
-# The BBC terminal is not implemented yet. Keep packaging aligned with the
-# current rootfs: serial recovery login plus FIQ diagnostics only.
+# Both terminals are part of the runtime image: serial recovery and the
+# selection-gated BBC Tube login.
+test -x "$ROOTFS/sbin/tube-login" || {
+  echo "Root filesystem has no BBC Tube login program" >&2
+  exit 1
+}
 test -x "$ROOTFS/sbin/serial-login" || {
   echo "Root filesystem has no serial recovery login program" >&2
   exit 1
