@@ -14,6 +14,7 @@
 
 #include <linux/debugfs.h>
 #include <linux/errno.h>
+#include <linux/fs.h>
 #include <linux/init.h>
 #include <linux/module.h>
 #include <linux/preempt.h>
@@ -524,6 +525,69 @@ static void __exception_irq_entry tubenux_root_fiq_handler(struct pt_regs *regs)
 	/* No scheduler, irq_work or Linux wakeup path runs from this FIQ. */
 	tubenux_fiq_record_duration(start);
 }
+
+void tubenux_fiq_get_stats(struct tubenux_fiq_stats *stats)
+{
+	if (!stats)
+		return;
+
+	stats->events = READ_ONCE(tubenux_fiq.events);
+	stats->overflows = READ_ONCE(tubenux_fiq.overflows);
+	stats->unexpected = READ_ONCE(tubenux_fiq.unexpected);
+	stats->last_event = READ_ONCE(tubenux_fiq.last_event);
+	stats->reset_generation = READ_ONCE(tubenux_fiq.reset_generation);
+	stats->fiq_last_cycles = READ_ONCE(tubenux_fiq.fiq_last_cycles);
+	stats->fiq_max_cycles = READ_ONCE(tubenux_fiq.fiq_max_cycles);
+	stats->counter_frequency = READ_ONCE(tubenux_fiq.counter_frequency);
+	stats->selected_coprocessor =
+		READ_ONCE(tubenux_fiq.selected_coprocessor);
+	stats->enabled = READ_ONCE(tubenux_fiq.enabled);
+	stats->selected = tubenux_fiq_is_selected();
+	stats->reset_seen = READ_ONCE(tubenux_fiq.reset_seen);
+	stats->ready = tubenux_fiq_is_ready();
+}
+EXPORT_SYMBOL_GPL(tubenux_fiq_get_stats);
+
+static int tubenux_fiq_stats_show(struct seq_file *seq, void *unused)
+{
+	struct tubenux_fiq_stats stats;
+
+	(void)unused;
+	tubenux_fiq_get_stats(&stats);
+	seq_printf(seq, "handler_ready: %u\n",
+		   READ_ONCE(tubenux_fiq.handler_ready));
+	seq_printf(seq, "enabled: %u\n", stats.enabled);
+	seq_printf(seq, "events: %u\n", stats.events);
+	seq_printf(seq, "overflows: %u\n", stats.overflows);
+	seq_printf(seq, "unexpected: %u\n", stats.unexpected);
+	seq_printf(seq, "last_event: 0x%08x\n", stats.last_event);
+	seq_printf(seq, "selected_coprocessor: %u\n",
+		   stats.selected_coprocessor);
+	seq_printf(seq, "native_arm_selected: %u\n", stats.selected);
+	seq_printf(seq, "reset_seen: %u\n", stats.reset_seen);
+	seq_printf(seq, "session_ready: %u\n", stats.ready);
+	seq_printf(seq, "reset_generation: %u\n", stats.reset_generation);
+	seq_printf(seq, "counter_frequency_hz: %llu\n",
+		   (unsigned long long)stats.counter_frequency);
+	seq_printf(seq, "fiq_last_cycles: %llu\n",
+		   (unsigned long long)stats.fiq_last_cycles);
+	seq_printf(seq, "fiq_max_cycles: %llu\n",
+		   (unsigned long long)stats.fiq_max_cycles);
+	return 0;
+}
+
+static int tubenux_fiq_stats_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, tubenux_fiq_stats_show, inode->i_private);
+}
+
+static const struct file_operations tubenux_fiq_stats_fops = {
+	.owner = THIS_MODULE,
+	.open = tubenux_fiq_stats_open,
+	.read = seq_read,
+	.llseek = seq_lseek,
+	.release = single_release,
+};
 
 static int __init tubenux_fiq_init(void)
 {
