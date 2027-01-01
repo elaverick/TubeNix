@@ -459,22 +459,28 @@ static int tubenux_probe(struct platform_device *pdev)
 		goto err_fifo;
 	}
 
-	tn->doorbell = devm_platform_ioremap_resource_byname(pdev, "doorbell");
-	if (IS_ERR(tn->doorbell)) {
-		ret = PTR_ERR(tn->doorbell);
+	/*
+	 * PiTubeDirect shares the VCHIQ peripheral register window. VCHIQ owns
+	 * the surrounding Doorbell resource (Doorbell 0 / GIC SPI 34), while
+	 * TubeNix uses Doorbell 1 / SPI 35 and the PWM_DAT1 payload register.
+	 * Use managed mappings of these individual shared registers rather than
+	 * requesting overlapping resource regions from the VCHIQ driver.
+	 */
+	tn->doorbell = devm_ioremap(dev, 0xfe00b844, sizeof(u32));
+	if (!tn->doorbell) {
+		ret = -ENOMEM;
 		goto err_fifo;
 	}
 
-	tn->doorbell_data = devm_platform_ioremap_resource_byname(pdev,
-								 "doorbell-data");
-	if (IS_ERR(tn->doorbell_data)) {
-		ret = PTR_ERR(tn->doorbell_data);
+	tn->doorbell_data = devm_ioremap(dev, 0xfe20c014, sizeof(u32));
+	if (!tn->doorbell_data) {
+		ret = -ENOMEM;
 		goto err_fifo;
 	}
 
-	tn->tube_regs = devm_platform_ioremap_resource_byname(pdev, "tube-registers");
-	if (IS_ERR(tn->tube_regs)) {
-		ret = PTR_ERR(tn->tube_regs);
+	tn->tube_regs = devm_ioremap(dev, 0xfe0000a0, 8 * sizeof(u32));
+	if (!tn->tube_regs) {
+		ret = -ENOMEM;
 		goto err_fifo;
 	}
 
