@@ -245,6 +245,21 @@ static irqreturn_t tubenux_doorbell_irq(int irq, void *data)
 	return IRQ_HANDLED;
 }
 
+static int tubenux_install(struct tty_driver *driver,
+			       struct tty_struct *tty)
+{
+	struct tty_port *port;
+
+	if (tty->index >= driver->num || !driver->ports)
+		return -ENODEV;
+
+	port = driver->ports[tty->index];
+	if (!port)
+		return -ENODEV;
+
+	return tty_port_install(port, driver, tty);
+}
+
 static int tubenux_open(struct tty_struct *tty, struct file *filp)
 {
 	struct tubenux *tn;
@@ -330,6 +345,7 @@ static void tubenux_flush_chars(struct tty_struct *tty)
 }
 
 static const struct tty_operations tubenux_tty_ops = {
+	.install = tubenux_install,
 	.open = tubenux_open,
 	.close = tubenux_close,
 	.write = tubenux_write,
