@@ -203,7 +203,7 @@ static void tubenux_update_r3_rx_status(bool mode_changed)
 
 	if (state->rx_r3_count >= capacity)
 		hstat &= ~TUBENUX_HBIT_6;
-	else if (!state->rx_r3_count)
+	else if (mode_changed || !state->rx_r3_count)
 		hstat |= TUBENUX_HBIT_6;
 	tubenux_set_hstat(3, hstat);
 }
@@ -354,7 +354,8 @@ static void tubenux_host_write(unsigned int reg, u8 value)
 static void tubenux_host_control_write(u8 value)
 {
 	struct tubenux_fiq_state *state = &tubenux_fiq;
-	u32 hstat = tubenux_hstat(1);
+	u32 previous_hstat = tubenux_hstat(1);
+	u32 hstat = previous_hstat;
 	u32 mask = TUBENUX_BYTE_TO_WORD(value & 0x3f);
 
 	if (!(state->tube_irq & TUBENUX_ENABLE_BIT))
@@ -374,7 +375,7 @@ static void tubenux_host_control_write(u8 value)
 
 	/* A control change can alter R3's one-/two-byte receive threshold. */
 	tubenux_update_r3_rx_status(
-		!!((hstat ^ tubenux_hstat(1)) & TUBENUX_HBIT_4));
+		!!((hstat ^ previous_hstat) & TUBENUX_HBIT_4));
 	if (hstat & TUBENUX_HBIT_5)
 		state->tube_irq |= TUBENUX_RESET_BIT;
 	else
