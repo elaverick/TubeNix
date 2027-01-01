@@ -2,5 +2,5 @@
 export TERM=vt100
 export LANG=C
 export HISTFILE=/root/.bash_history
-export PS1='tubenux(serial):\\w# '
+export PS1='tubenux(serial):\w# '
 exec /bin/bash --login -i
