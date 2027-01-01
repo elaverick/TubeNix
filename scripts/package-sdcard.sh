@@ -44,10 +44,16 @@ test -s "$BOOT_SRC/fixup4.dat" || {
   echo "Missing Raspberry Pi 4 boot firmware fixup4.dat" >&2
   exit 1
 }
+test -s "$BOOT_SRC/overlays/disable-bt.dtbo" || {
+  echo "Missing Raspberry Pi disable-bt overlay" >&2
+  exit 1
+}
 
 mkdir -p "$OUTPUT/boot/overlays" "$BOOT_MOUNT" "$ROOT_MOUNT"
 cp "$BOOT_SRC/start4.elf" "$OUTPUT/boot/start4.elf"
 cp "$BOOT_SRC/fixup4.dat" "$OUTPUT/boot/fixup4.dat"
+mkdir -p "$OUTPUT/boot/overlays"
+cp "$BOOT_SRC/overlays/disable-bt.dtbo" "$OUTPUT/boot/overlays/disable-bt.dtbo"
 if [[ -f "$BOOT_SRC/LICENCE.broadcom" ]]; then
   cp "$BOOT_SRC/LICENCE.broadcom" "$OUTPUT/boot/LICENCE.broadcom"
 fi
