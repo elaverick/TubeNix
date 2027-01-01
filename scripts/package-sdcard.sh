@@ -16,12 +16,25 @@ BOOT_MOUNT="$OUTPUT/mnt-boot"
 ROOT_MOUNT="$OUTPUT/mnt-root"
 LOOPDEV=""
 
-for required in Image bcm2711-rpi-4-b.dtb tubenux.dtbo; do
+for required in Image bcm2711-rpi-4-b.dtb tubenux.dtbo tubenux.ko; do
   test -s "$ARTIFACTS/$required" || {
     echo "Missing build artefact: $ARTIFACTS/$required" >&2
     exit 1
   }
 done
+
+test -x "$ROOTFS/init" || {
+  echo "Root filesystem has no executable /init" >&2
+  exit 1
+}
+test -x "$ROOTFS/sbin/tube-login" || {
+  echo "Root filesystem has no Tube login program" >&2
+  exit 1
+}
+test -s "$ROOTFS/lib/firmware/tubenux/tubenux-vpu1-doorbell.bin" || {
+  echo "Root filesystem is missing the PiTubeDirect VPU1 firmware" >&2
+  exit 1
+}
 
 test -s "$BOOT_SRC/start4.elf" || {
   echo "Missing Raspberry Pi 4 boot firmware start4.elf" >&2
@@ -65,6 +78,13 @@ parted -s "$IMAGE" set 1 boot on
 parted -s "$IMAGE" mkpart primary ext4 513MiB 2048MiB
 
 LOOPDEV="$(sudo losetup --find --show --partscan "$IMAGE")"
+sudo partprobe "$LOOPDEV"
+sudo udevadm settle
+test -b "${LOOPDEV}p1" && test -b "${LOOPDEV}p2" || {
+  echo "Loop partition devices were not created for $LOOPDEV" >&2
+  exit 1
+}
+
 cleanup() {
   set +e
   sudo umount "$BOOT_MOUNT" 2>/dev/null
