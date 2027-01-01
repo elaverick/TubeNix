@@ -8,7 +8,7 @@ Linux runs natively on the Pi's AArch64 CPU. It owns the filesystem, processes, 
 
 The repository now contains the core software path for a selection-gated Linux text terminal:
 
-- A built-in ARM64 root FIQ handler receives PiTubeDirect VPU1 Doorbell 1 notifications and updates the Tube register window in the fast path.
+- A built-in ARM64 root FIQ handler receives PiTubeDirect VPU1 Doorbell 1 notifications and updates the Tube register window in the fast path. It does not call the Linux scheduler or queue normal IRQ work; the session worker polls the bounded queues in process context.
 - The FIQ component models the host/parasite data and status paths for R1-R4, including the bounded R1 and R3 parasite-to-host queues, reset state and Native ARM processor selection ID 15.
 - The VPU1 sampler is loaded and launched by the `tubenux` platform driver.
 - The driver registers `/dev/ttyTUBE0` and provides a small Native ARM-style MOS bridge: the parasite startup banner/acknowledgement, OS_ReadC keyboard requests on R2 and character output through R1.

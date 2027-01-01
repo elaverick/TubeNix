@@ -32,7 +32,7 @@ The VPU1 Doorbell 1 notification packs the BBC bus transaction as follows:
 | 11 | RnW: 1 for read, 0 for write |
 | 10..8 | Tube register address |
 
-The built-in ARM64 FIQ handler acknowledges Doorbell 1, reads the cycle payload and updates the shared Tube register/status state before returning. It does not call TTY routines, allocate memory, access filesystems or schedule normal Linux work. It signals Linux process context only when a byte, queue credit, selection or reset/session state changes.
+The built-in ARM64 FIQ handler acknowledges Doorbell 1, reads the cycle payload and updates the shared Tube register/status state before returning. It does not call TTY routines, allocate memory, access filesystems, queue irq_work or schedule normal Linux work. The Linux session worker polls the bounded queues in process context (at one-jiffy intervals while waiting for data or queue credit) so the FIQ has no scheduler dependency.
 
 The boot image requests the BCM2711 legacy interrupt controller using `enable_gic=0`. Runtime routing and the timing margin must be measured on the actual Pi 4; a successful build is not proof of FIQ delivery or timing.
 

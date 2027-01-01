@@ -81,7 +81,7 @@ static int tubenux_wait_for_tx(struct tubenux *tn, unsigned int reg,
 			*tubenux_fiq_waitqueue(),
 			!tubenux_session_valid(tn, generation) ||
 			(tubenux_fiq_status(reg) & 0x40),
-			msecs_to_jiffies(100));
+			1);
 		if (ret < 0)
 			return ret;
 	}
@@ -102,7 +102,7 @@ static int tubenux_wait_for_rx(struct tubenux *tn, unsigned int reg,
 			*tubenux_fiq_waitqueue(),
 			!tubenux_session_valid(tn, generation) ||
 			(tubenux_fiq_status(reg) & 0x80),
-			msecs_to_jiffies(100));
+			1);
 		if (ret < 0)
 			return ret;
 	}
@@ -220,12 +220,13 @@ static int tubenux_session_worker(void *data)
 		if (!tubenux_fiq_is_selected()) {
 			tubenux_set_session(tn, false);
 			observed_generation = tubenux_fiq_reset_generation();
-			wait_event_interruptible(
+			wait_event_interruptible_timeout(
 				*tubenux_fiq_waitqueue(),
 				kthread_should_stop() ||
 				tubenux_fiq_is_selected() ||
 				tubenux_fiq_reset_generation() !=
-					observed_generation);
+					observed_generation,
+				msecs_to_jiffies(10));
 			continue;
 		}
 
@@ -237,13 +238,14 @@ static int tubenux_session_worker(void *data)
 		if (!tubenux_fiq_is_ready()) {
 			tubenux_set_session(tn, false);
 			observed_generation = tubenux_fiq_reset_generation();
-			wait_event_interruptible(
+			wait_event_interruptible_timeout(
 				*tubenux_fiq_waitqueue(),
 				kthread_should_stop() ||
 				!tubenux_fiq_is_selected() ||
 				tubenux_fiq_is_ready() ||
 				tubenux_fiq_reset_generation() !=
-					observed_generation);
+					observed_generation,
+				msecs_to_jiffies(10));
 			continue;
 		}
 
@@ -276,7 +278,7 @@ static int tubenux_session_worker(void *data)
 				*tubenux_fiq_waitqueue(),
 				kthread_should_stop() ||
 				!tubenux_session_valid(tn, generation),
-				msecs_to_jiffies(50));
+				1);
 		}
 	}
 
@@ -351,10 +353,11 @@ static ssize_t tubenux_tty_write(struct tty_struct *tty, const u8 *buf,
 		if (ret != -EAGAIN)
 			return written ? written : ret;
 
-		ret = wait_event_interruptible(
+		ret = wait_event_interruptible_timeout(
 			*tubenux_fiq_waitqueue(),
-			!READ_ONCE(tn->session_active) ||
-			(tubenux_fiq_status(1) & 0x40));
+			!tubenux_tty_session_valid(tn) ||
+			(tubenux_fiq_status(1) & 0x40),
+			1);
 		if (ret)
 			return written ? written : ret;
 	}
