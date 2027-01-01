@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   kernel:
-    name: Raspberry Pi 4 kernel cross-build
+    name: Raspberry Pi 4 kernel and Tube driver
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -28,22 +28,42 @@ jobs:
           sudo apt-get install --yes \
             bc bison flex make gcc-aarch64-linux-gnu \
             binutils-aarch64-linux-gnu libssl-dev \
-            libelf-dev libncurses-dev xz-utils curl
+            libelf-dev libncurses-dev xz-utils curl device-tree-compiler
 
       - name: Validate cross-toolchain
         run: |
           aarch64-linux-gnu-gcc --version
           make --version
+          dtc --version
 
-      - name: Build kernel
-        run: make kernel KERNEL_VERSION=rpi-6.12.y JOBS="$(nproc)"
+      - name: Build kernel, modules and TubeNix TTY driver
+        run: make modules KERNEL_VERSION=rpi-6.12.y JOBS="$(nproc)"
 
-      - name: Publish kernel artefacts
+      - name: Compile TubeNix device-tree overlay
+        run: |
+          dtc -@ -I dts -O dtb \
+            -o build/artifacts/tubenux.dtbo \
+            tube/tubenux-overlay.dts
+
+      - name: Verify kernel and module outputs
+        run: |
+          test -s build/artifacts/Image
+          test -s build/artifacts/bcm2711-rpi-4-b.dtb
+          test -s build/artifacts/tubenux.ko
+          test -s build/artifacts/tubenux.dtbo
+          modinfo build/artifacts/tubenux.ko
+          file build/artifacts/Image build/artifacts/tubenux.ko
+
+      - name: Publish kernel and Tube transport artefacts
         uses: actions/upload-artifact@v4
         with:
           name: tubenux-rpi4-kernel
           path: |
             build/artifacts/Image
+            build/artifacts/bcm2711-rpi-4-b.dtb
             build/artifacts/kernel.config
+            build/artifacts/tubenux.ko
+            build/artifacts/tubenux.dtbo
+            build/modules
           if-no-files-found: error
           retention-days: 14
