@@ -24,6 +24,7 @@
 #include <linux/wait.h>
 
 #include <asm/barrier.h>
+#include <asm/exception.h>
 #include <asm/irq.h>
 #include <asm/ptrace.h>
 
@@ -32,7 +33,6 @@
 #define TUBENUX_IRQ_CONTROLLER_BASE	0xfe00b200
 #define TUBENUX_IRQ_CONTROLLER_SIZE	0x12c
 #define TUBENUX_FIQ_BASIC_PENDING	0x108
-#define TUBENUX_ENABLE_BASIC_IRQS	0x018
 #define TUBENUX_DISABLE_BASIC_IRQS	0x028
 #define TUBENUX_ENABLE_BASIC_FIQS	0x118
 #define TUBENUX_DISABLE_BASIC_FIQS	0x128
@@ -53,6 +53,7 @@ struct tubenux_fiq_state {
 	u32 overflows;
 	u32 unexpected;
 	u32 last_event;
+	u32 consumed;
 	u32 head;
 	u32 tail;
 	u32 ring[TUBENUX_RING_SIZE];
@@ -74,7 +75,7 @@ static void tubenux_fiq_notify(struct irq_work *work)
  * Read the interrupt controller pending bit defensively, then acknowledge
  * Doorbell 1 before consuming the payload, matching PiTubeDirect's order.
  */
-static void tubenux_root_fiq_handler(struct pt_regs *regs)
+static void __exception_irq_entry tubenux_root_fiq_handler(struct pt_regs *regs)
 {
 	struct tubenux_fiq_state *state = &tubenux_fiq;
 	u32 pending, mail, head, next, tail;
@@ -161,9 +162,16 @@ bool tubenux_fiq_pop_event(u32 *event)
 
 	*event = READ_ONCE(state->ring[tail]);
 	smp_store_release(&state->tail, (tail + 1) & TUBENUX_RING_MASK);
+	WRITE_ONCE(state->consumed, READ_ONCE(state->consumed) + 1);
 	return true;
 }
 EXPORT_SYMBOL_GPL(tubenux_fiq_pop_event);
+
+bool tubenux_fiq_has_events(void)
+{
+	return READ_ONCE(tubenux_fiq.head) != READ_ONCE(tubenux_fiq.tail);
+}
+EXPORT_SYMBOL_GPL(tubenux_fiq_has_events);
 
 wait_queue_head_t *tubenux_fiq_waitqueue(void)
 {
@@ -180,6 +188,9 @@ void tubenux_fiq_get_stats(struct tubenux_fiq_stats *stats)
 	stats->overflows = READ_ONCE(tubenux_fiq.overflows);
 	stats->unexpected = READ_ONCE(tubenux_fiq.unexpected);
 	stats->last_event = READ_ONCE(tubenux_fiq.last_event);
+	stats->consumed = READ_ONCE(tubenux_fiq.consumed);
+	stats->pending = (READ_ONCE(tubenux_fiq.head) -
+			  READ_ONCE(tubenux_fiq.tail)) & TUBENUX_RING_MASK;
 	stats->enabled = READ_ONCE(tubenux_fiq.enabled);
 }
 EXPORT_SYMBOL_GPL(tubenux_fiq_get_stats);
@@ -192,6 +203,8 @@ static int tubenux_fiq_stats_show(struct seq_file *seq, void *unused)
 	seq_printf(seq, "handler_ready: %u\n", tubenux_fiq.handler_ready);
 	seq_printf(seq, "enabled: %u\n", stats.enabled);
 	seq_printf(seq, "events: %u\n", stats.events);
+	seq_printf(seq, "consumed: %u\n", stats.consumed);
+	seq_printf(seq, "pending: %u\n", stats.pending);
 	seq_printf(seq, "overflows: %u\n", stats.overflows);
 	seq_printf(seq, "unexpected: %u\n", stats.unexpected);
 	seq_printf(seq, "last_event: 0x%08x\n", stats.last_event);
