@@ -1,0 +1,4 @@
+# Bash login profile for TubeNix.
+if [ -f "$HOME/.bashrc" ]; then
+    . "$HOME/.bashrc"
+fi
