@@ -19,7 +19,7 @@ The Tube has four data registers, each with associated host and parasite status:
 | R3 | General-purpose Tube channel with one- or two-byte FIFO semantics |
 | R4 | General-purpose Tube channel |
 
-R1 is asymmetric and must not be treated as a conventional full-duplex byte stream. TubeNix maintains separate host-to-parasite and parasite-to-host state. The parasite-to-host R1 queue has a bounded depth of 24 bytes; R3 supports its documented one- or two-byte mode. R2 and R4 use single-byte data state. Parasite status bit 6 follows the Tube credit/consumption transitions: R1 clears it only when its 24-byte output queue becomes full, while R2-R4 clear it on a parasite write and restore it when the BBC consumes the byte. R3 status bit 7 is maintained separately for its NMI/data-ready condition. Status reads must not infer these latches merely from the software FIFO's remaining capacity.
+R1 is asymmetric and must not be treated as a conventional full-duplex byte stream. TubeNix maintains separate host-to-parasite and parasite-to-host state. The parasite-to-host R1 queue has a bounded depth of 24 bytes; R3 supports its documented one- or two-byte mode. R2 and R4 use single-byte data state. Parasite status bit 6 follows the Tube credit/consumption transitions: R1 clears it only when its 24-byte output queue becomes full; R2 and R4 clear it on a parasite write and restore it when the BBC consumes the byte; R3 clears it when the selected one- or two-byte output packet becomes full and restores it as the BBC consumes data. R3 status bit 7 is maintained separately for its combined NMI/data-ready condition. Status reads must not infer these latches merely from the software FIFO's remaining capacity.
 
 ## Bus notifications and FIQ handling
 

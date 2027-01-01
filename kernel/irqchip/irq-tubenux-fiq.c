@@ -753,7 +753,9 @@ static int tubenux_fiq_write_byte_core0(unsigned int reg, u8 value,
 		if (used + 1 >= depth)
 			tubenux_set_pstat(1, tubenux_get_pstat(1) & ~0x40);
 	} else if (reg == 3) {
-		tubenux_set_pstat(3, tubenux_get_pstat(3) & ~0xc0);
+		/* R3 consumes credit only when its selected 1/2-byte packet fills. */
+		if (used + 1 >= depth)
+			tubenux_set_pstat(3, tubenux_get_pstat(3) & ~0xc0);
 	} else {
 		tubenux_set_pstat(reg, tubenux_get_pstat(reg) & ~0x40);
 	}
