@@ -17,7 +17,7 @@ jobs:
   kernel:
     name: Raspberry Pi 4 kernel cross-build
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -25,7 +25,10 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes             bc bison flex make gcc-aarch64-linux-gnu             binutils-aarch64-linux-gnu libssl-dev             libelf-dev libncurses-dev xz-utils curl
+          sudo apt-get install --yes \
+            bc bison flex make gcc-aarch64-linux-gnu \
+            binutils-aarch64-linux-gnu libssl-dev \
+            libelf-dev libncurses-dev xz-utils curl
 
       - name: Validate cross-toolchain
         run: |
@@ -33,7 +36,7 @@ jobs:
           make --version
 
       - name: Build kernel
-        run: make kernel KERNEL_VERSION=6.12.XX JOBS="$(nproc)"
+        run: make kernel KERNEL_VERSION=6.12.68 JOBS="$(nproc)"
 
       - name: Publish kernel artefacts
         uses: actions/upload-artifact@v4
