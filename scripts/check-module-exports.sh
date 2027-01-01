@@ -32,7 +32,7 @@ trap 'rm -rf "$TMP_DIR"' EXIT
   awk '$1 == "U" { print $2 }' |
   LC_ALL=C sort -u > "$TMP_DIR/module-imports.txt"
 
-"$NM" -g "$VMLINUX" |
+"$NM" -a "$VMLINUX" |
   awk '
     {
       symbol = $NF
