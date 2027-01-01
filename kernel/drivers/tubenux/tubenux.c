@@ -291,11 +291,11 @@ static int tubenux_tty_activate(struct tty_port *port,
 	int ret;
 
 	ret = wait_event_interruptible(tn->session_wait,
-				       READ_ONCE(tn->session_active) ||
+				       tubenux_tty_session_valid(tn) ||
 				       READ_ONCE(tn->stopping));
 	if (ret)
 		return ret;
-	return tubenux_tty_session_valid(tn) ? 0 : -ENODEV;
+	return READ_ONCE(tn->stopping) ? -ENODEV : 0;
 }
 
 static bool tubenux_tty_carrier_raised(struct tty_port *port)
