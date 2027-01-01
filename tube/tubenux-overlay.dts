@@ -4,8 +4,8 @@
 
 /*
  * PiTubeDirect's VideoCore VPU1 firmware raises ARM Doorbell 1.
- * On BCM2711 this is GIC SPI 35. Doorbell 0 (SPI 34) remains owned
- * by the normal Raspberry Pi VCHIQ driver.
+ * TubeNix routes Doorbell 1 through the BCM2711 legacy interrupt
+ * controller's core-0 FIQ path, selected with enable_gic=0.
  *
  * Match PiTubeDirect's GPIO setup before launching the VPU:
  * - Tube data, control and address lines are inputs.
@@ -48,7 +48,6 @@
 				compatible = "tubenux,rpi4-pitube";
 				pinctrl-names = "default";
 				pinctrl-0 = <&tubenux_bus_pins &tubenux_output_pins>;
-				interrupts = <0 35 4>;
 				status = "okay";
 			};
 		};
