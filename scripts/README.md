@@ -33,3 +33,7 @@ The rootfs builder requires debootstrap, QEMU user emulation and binfmt support.
 The SD image layout is an MBR partition table with a FAT32 boot partition and an ext4 root partition. The package script emits a gzip-compressed image under `build/sdcard/`.
 
 All generated files stay under `build/`; none of them are committed to the repository.
+
+## External-module symbol validation
+
+The kernel is built with `modules_prepare` rather than building every optional in-tree module. With symbol versioning disabled this does not produce a normal `Module.symvers`, so modpost is run in warning mode. CI does not trust that warning-only result: `scripts/check-module-exports.sh` compares every undefined symbol in `tubenux.ko` with the actual `__ksymtab` and `__ksymtab_gpl` entries in the linked `vmlinux`. Any import without a real kernel export fails the build. The full import/export match report is included with the CI artifact as `tubenux-symbol-check.txt`.

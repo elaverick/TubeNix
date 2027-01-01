@@ -30,7 +30,7 @@ This checklist is the remaining acceptance gate after CI. A successful cross-bui
    cat /sys/kernel/debug/tubenux_fiq
    ```
 
-   Before any BBC Tube activity, the handler should report ready/enabled. After Tube accesses begin, `events` should increase. `overflows` and `unexpected` should remain at zero during normal operation.
+   Before BBC co-processor selection, expect `handler_ready: 1` and `enabled: 1`, with `native_arm_selected: 0` and `session_ready: 0`. After selecting ID 15 and completing Ctrl-Break, `session_ready` should become `1`. As Tube accesses begin, `events` should increase; `overflows` and `unexpected` should remain at zero during normal operation.
 
 ## BBC selection and MOS startup
 
@@ -46,7 +46,7 @@ The session should not appear before co-processor 15 is selected and the reset/s
 
 Run a small set of plain-text tests from the BBC terminal:
 
-- `echo TubeNix` and `printf 'line one\\nline two\\n'` for output and newline behaviour.
+- `echo TubeNix` and `printf 'line one\nline two\n'` for output and newline behaviour.
 - Type a short command and press Return to verify keyboard input and canonical line editing.
 - Use Backspace, Ctrl-C and Escape to verify the basic key and signal path.
 - Run repeated output (for example, `yes TubeNix | head -n 100`) to exercise the R1 queue and backpressure.

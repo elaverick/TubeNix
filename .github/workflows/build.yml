@@ -40,7 +40,7 @@ jobs:
           sudo update-binfmts --enable qemu-aarch64
           aarch64-linux-gnu-gcc --version
           dtc --version
-          for script in scripts/build-rootfs.sh scripts/package-sdcard.sh scripts/prepare-kernel.sh; do
+          for script in scripts/build-rootfs.sh scripts/package-sdcard.sh scripts/prepare-kernel.sh scripts/check-module-exports.sh; do
             bash -n "$script"
           done
           for script in rootfs/init rootfs/rcS rootfs/serial-login rootfs/tube-login rootfs/tubenux-fiq-status rootfs/bash_profile; do
@@ -85,6 +85,10 @@ jobs:
                 exit 1
               }
           done
+          bash scripts/check-module-exports.sh \
+            build/kernel/vmlinux \
+            build/artifacts/tubenux.ko \
+            build/artifacts/tubenux-symbol-check.txt
           grep -q 'CONFIG_TUBENUX_FIQ=y' build/artifacts/kernel.config
           grep -q 'CONFIG_RASPBERRYPI_FIRMWARE=y' build/artifacts/kernel.config
           grep -q 'CONFIG_BCM2835_MBOX=y' build/artifacts/kernel.config
@@ -168,6 +172,7 @@ jobs:
             build/artifacts/kernel.config
             build/artifacts/tubenux.ko
             build/artifacts/tubenux.dtbo
+            build/artifacts/tubenux-symbol-check.txt
             build/firmware/tubenux/tubenux-vpu1-doorbell.bin
             build/sdcard/tubenux-rpi4.img.gz
           if-no-files-found: error
