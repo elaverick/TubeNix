@@ -62,6 +62,17 @@ sudo install -D -m 0644 rootfs/profile "$ROOTFS/etc/profile"
 sudo install -D -m 0644 rootfs/modules-load.conf \
   "$ROOTFS/etc/modules-load.d/tubenux.conf"
 
+# VPU1 code is loaded as external firmware, not linked into the GPL-2.0
+# kernel module. The extraction step writes this blob from PiTubeDirect's
+# attributed GPL-3.0 source array.
+VPU_FIRMWARE="${VPU_FIRMWARE:-build/firmware/tubenux/tubenux-vpu1-doorbell.bin}"
+if [[ ! -s "$VPU_FIRMWARE" ]]; then
+  echo "Missing PiTubeDirect VPU1 firmware blob: $VPU_FIRMWARE" >&2
+  exit 1
+fi
+sudo install -D -m 0644 "$VPU_FIRMWARE" \
+  "$ROOTFS/lib/firmware/tubenux/tubenux-vpu1-doorbell.bin"
+
 sudo mkdir -p "$ROOTFS/lib/modules"
 sudo cp -a "$MODULES/lib/modules/$KERNEL_RELEASE" \
   "$ROOTFS/lib/modules/"
