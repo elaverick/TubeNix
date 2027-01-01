@@ -1,0 +1,11 @@
+#!/bin/sh
+# Minimal early userspace setup for TubeNix.
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+
+if [ -x /sbin/modprobe ]; then
+    /sbin/modprobe tubenux || echo "TubeNix: failed to load tubenux" >/dev/console
+fi
+
+# Leave the serial console usable for recovery; the main login is on ttyTUBE0.
+exit 0
