@@ -175,7 +175,8 @@ static u32 tubenux_tx_depth(unsigned int reg)
 	if (reg == 1)
 		return TUBENUX_R1_FIFO_DEPTH;
 	if (reg == 3)
-		return TUBENUX_R3_FIFO_DEPTH;
+		return (tubenux_hstat(1) & TUBENUX_HBIT_4) ?
+			TUBENUX_R3_FIFO_DEPTH : 1;
 	return 1;
 }
 
