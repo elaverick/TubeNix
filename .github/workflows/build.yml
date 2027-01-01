@@ -85,7 +85,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: raspberrypi/firmware
-          ref: master
+          ref: 5ae53961ff9a22870b45df22d8461469aedc939f
           path: firmware-src
           sparse-checkout: |
             boot/start4.elf
