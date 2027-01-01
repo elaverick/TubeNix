@@ -189,8 +189,8 @@ static void tubenux_handle_cycle(struct tubenux *tn, u32 mail)
 	 * ready indication used by the BBC terminal client.
 	 */
 	if (!read_cycle && addr == TUBE_REG_R1_DATA) {
+		/* Stop another host write until this byte is in the TTY flip buffer. */
 		tn->hstat1 &= ~TUBE_HBIT_6;
-		tn->hstat1 |= TUBE_HBIT_6;
 		tubenux_write_hstat1(tn);
 		deliver_rx = true;
 	}
@@ -210,8 +210,16 @@ static void tubenux_handle_cycle(struct tubenux *tn, u32 mail)
 	spin_unlock_irqrestore(&tn->lock, flags);
 
 	if (deliver_rx) {
-		tty_insert_flip_char(&tn->port, value, TTY_NORMAL);
-		tty_flip_buffer_push(&tn->port);
+		if (tty_insert_flip_char(&tn->port, value, TTY_NORMAL)) {
+			tty_flip_buffer_push(&tn->port);
+			spin_lock_irqsave(&tn->lock, flags);
+			tn->hstat1 |= TUBE_HBIT_6;
+			tubenux_write_hstat1(tn);
+			spin_unlock_irqrestore(&tn->lock, flags);
+		} else {
+			dev_warn_ratelimited(tn->dev,
+				"TTY input buffer full; BBC host will remain flow-controlled\n");
+		}
 	}
 	if (wake_tx)
 		tty_port_tty_wakeup(&tn->port);
@@ -422,11 +430,11 @@ static int tubenux_probe(struct platform_device *pdev)
 
 	tn->dev = dev;
 	spin_lock_init(&tn->lock);
-	tty_port_init(&tn->port);
-
 	ret = kfifo_alloc(&tn->tx_fifo, TUBE_TX_FIFO_SIZE, GFP_KERNEL);
 	if (ret)
 		return ret;
+
+	tty_port_init(&tn->port);
 
 	ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(32));
 	if (ret) {
