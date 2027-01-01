@@ -1,6 +1,7 @@
-# TubeNix currently exposes only the serial recovery terminal.
+# TubeNix exposes serial recovery and a selection-gated BBC Tube terminal.
 ::sysinit:/etc/init.d/rcS
-# Tube login is intentionally disabled until Tube ULA and MOS services exist.
+# The Tube TTY open blocks until Native ARM ID 15 is selected and reset handshake completes.
+ttyTUBE0::respawn:/bin/busybox getty -n -l /sbin/tube-login -L 115200 ttyTUBE0 dumb
 ttyAMA0::respawn:/bin/busybox getty -n -l /sbin/serial-login -L 115200 ttyAMA0 vt100
 ::ctrlaltdel:/sbin/reboot
 ::shutdown:/bin/umount -a -r
