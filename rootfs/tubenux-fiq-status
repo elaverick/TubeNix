@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+
+STATUS=/sys/kernel/debug/tubenux_fiq
+if [ ! -r "$STATUS" ]; then
+    echo "TubeNix FIQ status is unavailable: $STATUS" >&2
+    echo "Check CONFIG_DEBUG_FS and that debugfs is mounted." >&2
+    exit 1
+fi
+
+echo "=== TubeNix FIQ counters ==="
+cat "$STATUS"
+
+echo
+echo "=== Relevant kernel messages ==="
+dmesg | grep -Ei 'tubenux|GIC|ARMCTRL|FIQ' || true
+
+echo
+echo "=== Linux interrupt counters ==="
+cat /proc/interrupts

@@ -42,7 +42,7 @@ jobs:
           for script in scripts/build-rootfs.sh scripts/package-sdcard.sh scripts/prepare-kernel.sh; do
             bash -n "$script"
           done
-          for script in rootfs/init rootfs/rcS rootfs/tube-login rootfs/serial-login rootfs/bash_profile; do
+          for script in rootfs/init rootfs/rcS rootfs/serial-login rootfs/tubenux-fiq-status rootfs/bash_profile; do
             sh -n "$script"
           done
           python3 -m py_compile scripts/extract-vpu-firmware.py
@@ -107,8 +107,8 @@ jobs:
         run: |
           bash scripts/build-rootfs.sh build/rootfs build/modules
           test -x build/rootfs/init
-          test -x build/rootfs/sbin/tube-login
           test -x build/rootfs/sbin/serial-login
+          test -x build/rootfs/usr/sbin/tubenux-fiq-status
           test -s build/rootfs/lib/firmware/tubenux/tubenux-vpu1-doorbell.bin
           find build/rootfs/lib/modules -name tubenux.ko -type f -print -quit | grep -q .
 

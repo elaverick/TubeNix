@@ -10,6 +10,7 @@ The target root filesystem is a minimal Debian arm64 userspace. Linux and all us
 - Basic diagnostic tools: iproute2, ping, procps, less and CA certificates.
 - Mounted devtmpfs, procfs, sysfs, tmpfs and devpts.
 - A serial recovery getty on `ttyAMA0`.
+- `/usr/sbin/tubenux-fiq-status` to inspect FIQ counters and interrupt-controller messages.
 
 There is deliberately no getty on `ttyTUBE0`. The current module does not register a Tube TTY, and the BBC login is gated until complete Tube ULA semantics and the MOS service bridge exist.
 

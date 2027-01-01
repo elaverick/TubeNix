@@ -78,8 +78,8 @@ sudo install -D -m 0755 rootfs/init "$ROOTFS/init"
 sudo ln -sfn /init "$ROOTFS/sbin/init"
 sudo install -D -m 0644 rootfs/inittab "$ROOTFS/etc/inittab"
 sudo install -D -m 0755 rootfs/rcS "$ROOTFS/etc/init.d/rcS"
-sudo install -D -m 0755 rootfs/tube-login "$ROOTFS/sbin/tube-login"
 sudo install -D -m 0755 rootfs/serial-login "$ROOTFS/sbin/serial-login"
+sudo install -D -m 0755 rootfs/tubenux-fiq-status "$ROOTFS/usr/sbin/tubenux-fiq-status"
 sudo install -D -m 0644 rootfs/profile "$ROOTFS/etc/profile"
 sudo install -D -m 0644 rootfs/modules-load.conf \
   "$ROOTFS/etc/modules-load.d/tubenux.conf"
@@ -107,7 +107,7 @@ sudo depmod -b "$ROOTFS" "$KERNEL_RELEASE"
 echo "tubenux" | sudo tee "$ROOTFS/etc/modules" >/dev/null
 echo "tubenux" | sudo tee "$ROOTFS/etc/hostname" >/dev/null
 sudo tee "$ROOTFS/etc/issue" >/dev/null <<'EOF'
-TubeNix - Linux on the Raspberry Pi with a BBC Micro Tube terminal
+TubeNix - Raspberry Pi Linux with BBC Micro Tube FIQ bring-up
 EOF
 
 sudo mkdir -p "$ROOTFS/root"
