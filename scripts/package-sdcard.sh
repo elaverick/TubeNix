@@ -75,9 +75,12 @@ cat > "$OUTPUT/boot/cmdline.txt" <<'EOF'
 console=ttyAMA0,115200 root=/dev/mmcblk0p2 rootfstype=ext4 rootwait rw fsck.repair=yes init=/init loglevel=7
 EOF
 
-# Create a conventional MBR SD-card image: 512 MiB FAT boot + ext4 root.
+# Create an MBR SD-card image with 1 MiB of alignment/tail slack:
+# 512 MiB FAT boot + ext4 root ending at 2048 MiB.
+# Use MiB (binary) consistently; 2048M would be decimal MB and too small.
 sudo rm -f "$IMAGE"
-truncate -s 2048M "$IMAGE"
+truncate -s 2049MiB "$IMAGE"
+test "$(stat -c '%s' "$IMAGE")" -ge "$((2048 * 1024 * 1024))"
 parted -s "$IMAGE" mklabel msdos
 parted -s "$IMAGE" mkpart primary fat32 1MiB 513MiB
 parted -s "$IMAGE" set 1 boot on
