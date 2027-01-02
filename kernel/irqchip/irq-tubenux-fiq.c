@@ -181,8 +181,8 @@ static void tubenux_reset_ula(void)
 	tubenux_set_pstat(3, 0x7f);
 	tubenux_set_pstat(4, 0x7f);
 
-	hstat1 = TUBENUX_HBIT_6 | TUBENUX_HBIT_3 |
-		 TUBENUX_HBIT_2 | TUBENUX_HBIT_1;
+	/* Tube reset leaves all R1 interrupt/NMI enables disabled. */
+	hstat1 = TUBENUX_HBIT_6;
 	hstat2 = TUBENUX_HBIT_6 | TUBENUX_HBIT_5 |
 		 TUBENUX_HBIT_4 | TUBENUX_HBIT_3 |
 		 TUBENUX_HBIT_2 | TUBENUX_HBIT_1 | TUBENUX_HBIT_0;
